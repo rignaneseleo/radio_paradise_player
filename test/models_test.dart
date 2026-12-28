@@ -1,0 +1,56 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:radio_paradise_player/models.dart';
+
+Map<String, dynamic> fixture(String name) =>
+    (jsonDecode(File('test/fixtures/$name.json').readAsStringSync()) as Map).cast<String, dynamic>();
+
+void main() {
+  test('playlist keeps order, live position and full image urls', () {
+    final p = Playlist.fromJson(fixture('gapless'));
+    expect(p.songs, isNotEmpty);
+    final s = p.songs[p.startIndex];
+    expect(s.title, 'Song 1');
+    expect(s.artist, 'Artist 1');
+    expect(p.startPosition, const Duration(milliseconds: 23000));
+    expect(s.cover, startsWith('https://img.radioparadise.com/covers/l/'));
+    expect(s.slides.first, matches(r'^https://img\.radioparadise\.com/slideshow/720/\d+\.jpg$'));
+    expect(s.url, endsWith('.flac'));
+    final promo = p.songs.firstWhere((s) => s.isPromo);
+    expect(promo.canSkipTo, isFalse);
+  });
+
+  test('song details become plain text', () {
+    final d = SongDetails.fromJson(fixture('song'));
+    expect(d.lyrics.split('\n')[1], 'Second line of the test');
+    expect(d.lyrics, isNot(contains('<')));
+    expect(d.bio, startsWith('Test Artist is not a real band.'));
+    expect(d.distribution, hasLength(10));
+  });
+
+  test('an empty playlist does not break', () {
+    final p = Playlist.fromJson({
+      'songs': [],
+      'resume_position': {'songs_index': 0, 'position_millis': 9},
+    });
+    expect(p.songs, isEmpty);
+    expect(p.startPosition, Duration.zero);
+  });
+
+  test('plainText decodes entities and survives bad ones', () {
+    expect(
+      plainText('Rock &amp; Roll<br />it&#39;s &bogus; &#99999999;'),
+      "Rock & Roll\nit's &bogus; &#99999999;",
+    );
+  });
+
+  test('live stream addresses', () {
+    const main = Channel(id: '0', title: '', streamName: 'main-mix');
+    const rock = Channel(id: '2', title: '', streamName: 'rock');
+    expect(main.liveUrl(Quality.flac), 'https://stream.radioparadise.com/flac');
+    expect(main.liveUrl(Quality.high), 'https://stream.radioparadise.com/aac-320');
+    expect(rock.liveUrl(Quality.standard), 'https://stream.radioparadise.com/rock-128');
+  });
+}

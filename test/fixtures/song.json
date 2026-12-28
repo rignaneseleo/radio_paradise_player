@@ -1,0 +1,23 @@
+{
+  "song_id": 1,
+  "title": "Test Song",
+  "artist": "Test Artist",
+  "album": "Test Album",
+  "wiki_html": "<div class=\"wiki_artist_title\">Test Artist</div><div class=\"wiki_image\" style=\"width:100%;height:auto;\"><img src=\"https://img.radioparadise.com/artists/raw/1.jpg\"></div><div class=\"wiki_description\"><p><p>Test Artist is not a real band.</p><p>It exists for this &amp; other tests.</p></p></div>",
+  "artist_image": "https://img.radioparadise.com/artists/raw/1.jpg",
+  "avg_rating": 6.9,
+  "ratings_num": "2125",
+  "ratings_dist": [
+    25,
+    31,
+    57,
+    63,
+    126,
+    307,
+    782,
+    492,
+    139,
+    103
+  ],
+  "lyrics": "First line of the test\r<br />Second line of the test\r<br />\r<br />A new verse"
+}

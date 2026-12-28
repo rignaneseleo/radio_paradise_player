@@ -1,0 +1,28 @@
+name: DAC report
+description: Tell us if bit-perfect USB works with your DAC
+labels: [dac]
+body:
+  - type: input
+    id: dac
+    attributes:
+      label: DAC
+      placeholder: Brand and model
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+    validations:
+      required: true
+  - type: input
+    id: status
+    attributes:
+      label: Text under "Bit-perfect USB" while playing
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: The sample rate your DAC shows, clicks or dropouts, and whether the volume buttons still work.

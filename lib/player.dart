@@ -1,0 +1,596 @@
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:bit_perfect/bit_perfect.dart';
+import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart';
+
+import 'api.dart';
+import 'models.dart';
+import 'store.dart';
+
+enum SleepMode { off, timed, endOfSong }
+
+/// What the UI needs to draw, besides the position.
+@immutable
+class RadioState {
+  const RadioState({
+    this.channels = const [],
+    this.channel,
+    this.songs = const [],
+    this.index = 0,
+    this.playing = false,
+    this.loading = false,
+    this.isStream = false,
+    this.error,
+    this.sleep = SleepMode.off,
+    this.sleepAt,
+  });
+
+  final List<Channel> channels;
+  final Channel? channel;
+  final List<Song> songs;
+  final int index;
+  final bool playing;
+  final bool loading;
+
+  /// True when the channel is a plain live stream without skipping.
+  final bool isStream;
+  final String? error;
+  final SleepMode sleep;
+  final DateTime? sleepAt;
+
+  Song? get song => index < songs.length ? songs[index] : null;
+
+  /// Positions in [songs] of what comes next, without announcements.
+  List<int> get upcomingIndexes => [
+    for (var i = index + 1; i < songs.length; i++)
+      if (!songs[i].isPromo) i,
+  ];
+
+  Iterable<Song> get upcoming => upcomingIndexes.map((i) => songs[i]);
+
+  RadioState copyWith({
+    List<Channel>? channels,
+    Channel? channel,
+    List<Song>? songs,
+    int? index,
+    bool? playing,
+    bool? loading,
+    bool? isStream,
+    String? Function()? error,
+    SleepMode? sleep,
+    DateTime? Function()? sleepAt,
+  }) => RadioState(
+    channels: channels ?? this.channels,
+    channel: channel ?? this.channel,
+    songs: songs ?? this.songs,
+    index: index ?? this.index,
+    playing: playing ?? this.playing,
+    loading: loading ?? this.loading,
+    isStream: isStream ?? this.isStream,
+    error: error == null ? this.error : error(),
+    sleep: sleep ?? this.sleep,
+    sleepAt: sleepAt == null ? this.sleepAt : sleepAt(),
+  );
+}
+
+class RadioHandler extends BaseAudioHandler {
+  RadioHandler(
+    this._api,
+    this._store, {
+    AudioPlayer? player,
+    BitPerfect? usb,
+    @visibleForTesting this.second = const Duration(seconds: 1),
+    @visibleForTesting this.now = DateTime.now,
+  }) : _usb = usb ?? BitPerfect(),
+       _player =
+           player ??
+           AudioPlayer(
+             // Ride out short signal losses.
+             audioLoadConfiguration: const AudioLoadConfiguration(
+               androidLoadControl: AndroidLoadControl(
+                 minBufferDuration: Duration(seconds: 60),
+                 maxBufferDuration: Duration(minutes: 2),
+               ),
+             ),
+           ) {
+    _player.playbackEventStream.listen((_) => _broadcast(), onError: (_) {});
+    _player.playingStream.listen((_) => _broadcast());
+    _player.processingStateStream.listen(_onProcessingState);
+    _player.currentIndexStream.listen(_onIndex);
+    _player.errorStream.listen((_) => _recover());
+    _usb.onChanged = _onOutput;
+  }
+
+  /// The API marks a playlist as good for 45 minutes.
+  static const _staleAfter = Duration(minutes: 45);
+  static const _maxAttempts = 6;
+
+  /// Tests shrink the waits and move the clock.
+  final Duration second;
+  final DateTime Function() now;
+
+  final RadioApi _api;
+  final Store _store;
+  final AudioPlayer _player;
+  final BitPerfect _usb;
+
+  final state = ValueNotifier(const RadioState());
+
+  /// Where the sound goes.
+  final output = ValueNotifier(const AudioOutput());
+
+  int _generation = 0;
+  bool _sourcesReady = false;
+  bool _recovering = false;
+  bool _extending = false;
+  int _attempts = 0;
+  DateTime _freshAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _streamPoll;
+  Timer? _sleepTimer;
+
+  Stream<Duration> get position => _player.positionStream;
+  Duration get currentPosition => _player.position;
+
+  void _set(RadioState s) => state.value = s;
+
+  Future<void> init() async {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+    _set(state.value.copyWith(channels: _store.cachedChannels));
+    _restoreLastChannel();
+    await refreshChannels();
+    _restoreLastChannel();
+  }
+
+  void _restoreLastChannel() {
+    if (state.value.channel != null) return;
+    for (final c in state.value.channels) {
+      if (c.id == _store.lastChannel) unawaited(_load(c, autoplay: false));
+    }
+  }
+
+  Future<void> refreshChannels() async {
+    try {
+      final list = await _api.channels();
+      _store.cachedChannels = list;
+      _set(state.value.copyWith(channels: list, error: () => null));
+    } catch (_) {
+      if (state.value.channels.isEmpty) {
+        _set(state.value.copyWith(error: () => "Can't reach Radio Paradise. Check your connection."));
+      }
+    }
+  }
+
+  Future<void> selectChannel(Channel c) async {
+    final s = state.value;
+    if (s.channel?.id == c.id && s.songs.isNotEmpty) {
+      if (!s.playing) await play();
+      return;
+    }
+    await _load(c, autoplay: true);
+  }
+
+  /// Jumps back to what is on air right now.
+  Future<void> goLive() async {
+    final c = state.value.channel;
+    if (c != null) await _load(c, autoplay: true);
+  }
+
+  Future<void> setQuality(Quality q) async {
+    if (q == _store.quality) return;
+    _store.quality = q;
+    final s = state.value;
+    final c = s.channel;
+    if (c == null) return;
+    // Continue with the same song in the new quality.
+    final song = s.song;
+    await _load(
+      c,
+      autoplay: _player.playing,
+      afterEvent: s.isStream || song == null || !_sourcesReady ? null : song.eventId - 1,
+      startAt: _player.position,
+    );
+  }
+
+  /// True when the player decodes the station's original FLAC.
+  bool get _lossless => _store.quality == Quality.flac && (state.value.channel?.streamUrl.isEmpty ?? false);
+
+  Future<void> refreshOutput() async => output.value = await _usb.output();
+
+  /// Bit-perfect only makes sense with lossless, so turning it on selects that.
+  Future<void> setBitPerfect(bool on) async {
+    _store.bitPerfect = on;
+    if (on && _store.quality != Quality.flac) return setQuality(Quality.flac);
+    final before = output.value.active;
+    await _applyOutput();
+    if (output.value.active != before) await _reopenOutput();
+  }
+
+  Future<void> _applyOutput() async => output.value = await _usb.request(_store.bitPerfect && _lossless);
+
+  void _onOutput(AudioOutput o) {
+    final before = output.value.active;
+    output.value = o;
+    if (o.active != before) unawaited(_reopenOutput());
+  }
+
+  /// Android picks the output path when playback opens, so open it again.
+  Future<void> _reopenOutput() async {
+    if (!_sourcesReady) return;
+    if (!state.value.isStream) return _player.seek(_player.position);
+    if (_player.playing) await goLive();
+  }
+
+  Future<void> _load(Channel c, {required bool autoplay, int? afterEvent, Duration? startAt}) async {
+    final generation = ++_generation;
+    bool cancelled() => generation != _generation;
+
+    _streamPoll?.cancel();
+    _sourcesReady = false;
+    _recovering = false;
+    _store.lastChannel = c.id;
+    final sameChannel = state.value.channel?.id == c.id;
+    _set(
+      state.value.copyWith(
+        channel: c,
+        songs: sameChannel ? null : const [],
+        index: sameChannel ? null : 0,
+        isStream: false,
+        loading: true,
+        error: () => null,
+      ),
+    );
+    if (!sameChannel) await _player.pause();
+
+    try {
+      final list = c.streamUrl.isNotEmpty
+          ? const Playlist([], 0, Duration.zero)
+          : await _api.playlist(c, _store.quality, afterEvent: afterEvent);
+      if (cancelled()) return;
+      _freshAt = now();
+
+      if (list.songs.isEmpty) {
+        await _loadStream(c, generation, autoplay);
+        return;
+      }
+
+      final keepPosition =
+          afterEvent != null && startAt != null && list.songs.first.eventId == afterEvent + 1;
+      final index = keepPosition ? 0 : list.startIndex;
+      final start = keepPosition ? startAt : list.startPosition;
+      _set(state.value.copyWith(songs: list.songs, index: index, loading: autoplay));
+      _publishSong();
+      if (!autoplay) return;
+      await _open(list.songs, index, start, generation);
+    } catch (_) {
+      if (cancelled()) return;
+      if (autoplay) {
+        await _recover();
+      } else {
+        _set(state.value.copyWith(loading: false));
+      }
+    }
+  }
+
+  Future<void> _open(List<Song> songs, int index, Duration start, int generation) async {
+    await _applyOutput();
+    if (generation != _generation) return;
+    await _player.setAudioSources(
+      [for (final s in songs) AudioSource.uri(Uri.parse(s.url))],
+      initialIndex: index,
+      initialPosition: start,
+    );
+    if (generation != _generation) return;
+    _sourcesReady = true;
+    unawaited(_player.play());
+    unawaited(_extendIfNeeded());
+  }
+
+  Future<void> _loadStream(Channel c, int generation, bool autoplay) async {
+    final live = Song(eventId: 0, songId: '', title: c.title, artist: 'Live stream', cover: c.image);
+    _set(state.value.copyWith(songs: [live], index: 0, isStream: true, loading: autoplay));
+    _publishSong();
+    unawaited(_pollStream(c, generation));
+    _streamPoll = Timer.periodic(const Duration(seconds: 25), (_) => _pollStream(c, generation));
+    if (!autoplay) return;
+    await _applyOutput();
+    if (generation != _generation) return;
+    await _player.setAudioSource(AudioSource.uri(Uri.parse(c.liveUrl(_store.quality))));
+    if (generation != _generation) return;
+    _sourcesReady = true;
+    unawaited(_player.play());
+  }
+
+  Future<void> _pollStream(Channel c, int generation) async {
+    try {
+      final song = await _api.nowPlaying(c);
+      if (song == null || generation != _generation) return;
+      if (song.title == state.value.song?.title) return;
+      _set(state.value.copyWith(songs: [song], index: 0));
+      _publishSong();
+    } catch (_) {
+      // Song info is optional on live streams.
+    }
+  }
+
+  /// Keeps the queue topped up so playback never runs out.
+  Future<void> _extendIfNeeded() async {
+    final s = state.value;
+    final c = s.channel;
+    if (_extending || !_sourcesReady || s.isStream || c == null || s.songs.isEmpty) return;
+    if (s.index < s.songs.length - 4) return;
+    _extending = true;
+    final generation = _generation;
+    try {
+      final more = await _api.playlist(c, _store.quality, afterEvent: s.songs.last.eventId);
+      if (generation != _generation) return;
+      final known = {for (final x in state.value.songs) x.eventId};
+      final fresh = more.songs.where((x) => !known.contains(x.eventId)).toList();
+      if (fresh.isEmpty) return;
+      _set(state.value.copyWith(songs: [...state.value.songs, ...fresh]));
+      await _player.addAudioSources([for (final x in fresh) AudioSource.uri(Uri.parse(x.url))]);
+      _freshAt = now();
+      _publishQueue();
+    } catch (_) {
+      // Tried again on the next song.
+    } finally {
+      _extending = false;
+    }
+  }
+
+  void _onIndex(int? i) {
+    if (i == null || !_sourcesReady || state.value.isStream) return;
+    if (i == state.value.index || i >= state.value.songs.length) return;
+    _set(state.value.copyWith(index: i));
+    _publishSong();
+    if (state.value.sleep == SleepMode.endOfSong) {
+      setSleep(SleepMode.off);
+      pause();
+    }
+    _extendIfNeeded();
+  }
+
+  void _onProcessingState(ProcessingState p) {
+    if (p == ProcessingState.ready) {
+      _attempts = 0;
+      if (state.value.error != null) _set(state.value.copyWith(error: () => null));
+    }
+    if (p == ProcessingState.completed && _sourcesReady && _player.playing) goLive();
+    _broadcast();
+  }
+
+  /// Reopens playback after a network drop or a bad file, with growing pauses.
+  Future<void> _recover() async {
+    if (_recovering) return;
+    final s = state.value;
+    final c = s.channel;
+    if (c == null) return;
+    _recovering = true;
+    final generation = _generation;
+    final position = _player.position;
+    final resumable = _sourcesReady && s.song != null && !s.isStream;
+
+    if (++_attempts > _maxAttempts) {
+      _attempts = 0;
+      _recovering = false;
+      _sourcesReady = false;
+      await _player.pause();
+      _set(
+        state.value.copyWith(loading: false, error: () => 'Lost the connection. Press play to try again.'),
+      );
+      return;
+    }
+
+    _set(state.value.copyWith(loading: true, error: () => 'Reconnecting…'));
+    await Future<void>.delayed(second * (1 << _attempts));
+    if (generation != _generation) return;
+    _recovering = false;
+    // First keep the listener's place; if that keeps failing, go back to live.
+    if (resumable && _attempts <= 3) {
+      try {
+        await _open(s.songs, s.index, position, generation);
+      } catch (_) {
+        if (generation == _generation) await _recover();
+      }
+    } else {
+      final attempts = _attempts;
+      await _load(c, autoplay: true);
+      _attempts = _attempts == 0 ? 0 : attempts;
+    }
+  }
+
+  // Transport controls, also used by the notification, headsets and the car.
+
+  @override
+  Future<void> play() async {
+    final s = state.value;
+    if (s.channel == null) {
+      if (s.channels.isNotEmpty) await selectChannel(s.channels.first);
+      return;
+    }
+    final stale = now().difference(_freshAt) > _staleAfter;
+    if (!_sourcesReady || s.isStream || stale) return goLive();
+    unawaited(_player.play());
+  }
+
+  @override
+  Future<void> pause() async {
+    // A pause also cancels a pending reconnect or channel change.
+    if (_recovering || (state.value.loading && !_sourcesReady)) {
+      _generation++;
+      _recovering = false;
+      _set(state.value.copyWith(loading: false, error: () => null));
+    }
+    await _player.pause();
+  }
+
+  @override
+  Future<void> stop() async {
+    setSleep(SleepMode.off);
+    _streamPoll?.cancel();
+    _generation++;
+    _recovering = false;
+    _sourcesReady = false;
+    await _player.stop();
+    // Hand the DAC back to other apps.
+    output.value = await _usb.request(false);
+    _set(state.value.copyWith(loading: false, error: () => null));
+    await super.stop();
+  }
+
+  @override
+  Future<void> skipToNext() => skipToIndex(state.value.index + 1);
+
+  /// Moves to the first song at or after [from] that allows it.
+  Future<void> skipToIndex(int from) async {
+    if (state.value.isStream) return;
+    if (!_sourcesReady) {
+      await play();
+      return;
+    }
+    for (var i = from; i < state.value.songs.length; i++) {
+      if (!state.value.songs[i].canSkipTo) continue;
+      await _player.seek(Duration.zero, index: i);
+      if (!_player.playing) unawaited(_player.play());
+      return;
+    }
+    await goLive();
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    if (state.value.isStream || !_sourcesReady) return;
+    final i = state.value.index;
+    if (_player.position > const Duration(seconds: 5)) {
+      return _player.seek(Duration.zero);
+    }
+    for (var p = i - 1; p >= 0; p--) {
+      if (state.value.songs[p].canSkipTo) return _player.seek(Duration.zero, index: p);
+    }
+    await _player.seek(Duration.zero);
+  }
+
+  @override
+  Future<void> skipToQueueItem(int index) => skipToIndex(index);
+
+  @override
+  Future<void> seek(Duration position) async {
+    if (state.value.isStream || !_sourcesReady) return;
+    await _player.seek(position);
+  }
+
+  void setSleep(SleepMode mode, [Duration? after]) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    final at = mode == SleepMode.timed && after != null ? DateTime.now().add(after) : null;
+    _set(state.value.copyWith(sleep: mode, sleepAt: () => at));
+    if (at != null) _sleepTimer = Timer(after!, _fadeOut);
+  }
+
+  Future<void> _fadeOut() async {
+    // Bit-perfect output has no volume control to fade with.
+    for (
+      var i = output.value.active ? -1 : 19;
+      i >= 0 && _player.playing && state.value.sleep == SleepMode.timed;
+      i--
+    ) {
+      await _player.setVolume(i / 20);
+      await Future<void>.delayed(second * 0.4);
+    }
+    // Leave playback alone if the timer was cancelled during the fade.
+    if (state.value.sleep == SleepMode.timed) {
+      await pause();
+      setSleep(SleepMode.off);
+    }
+    await _player.setVolume(1);
+  }
+
+  // Android Auto browsing.
+
+  @override
+  Future<List<MediaItem>> getChildren(String parentMediaId, [Map<String, dynamic>? options]) async {
+    if (parentMediaId != AudioService.browsableRootId) return const [];
+    if (state.value.channels.isEmpty) await refreshChannels();
+    return [
+      for (final c in state.value.channels)
+        MediaItem(
+          id: c.id,
+          title: c.title,
+          artUri: c.image.isEmpty ? null : Uri.parse(c.image),
+          playable: true,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> playFromMediaId(String mediaId, [Map<String, dynamic>? extras]) async {
+    for (final c in state.value.channels) {
+      if (c.id == mediaId) return selectChannel(c);
+    }
+  }
+
+  MediaItem _item(Song s) => MediaItem(
+    id: '${s.eventId}',
+    title: s.title.isEmpty ? (state.value.channel?.title ?? '') : s.title,
+    artist: s.artist,
+    album: s.album.isEmpty ? state.value.channel?.title : s.album,
+    duration: s.duration == Duration.zero ? null : s.duration,
+    artUri: s.cover.isEmpty ? null : Uri.parse(s.cover),
+  );
+
+  void _publishSong() {
+    final song = state.value.song;
+    if (song != null) mediaItem.add(_item(song));
+    _publishQueue();
+  }
+
+  void _publishQueue() => queue.add([for (final s in state.value.songs) _item(s)]);
+
+  void _broadcast() {
+    final p = _player.processingState;
+    final busy = p == ProcessingState.loading || p == ProcessingState.buffering;
+    final playing = _player.playing;
+    final s = state.value;
+    final loading = (playing && busy) || _recovering || (s.loading && !_sourcesReady);
+    if (s.playing != playing || s.loading != loading) {
+      _set(s.copyWith(playing: playing, loading: loading));
+    }
+    final next = PlaybackState(
+      controls: [
+        if (!s.isStream) MediaControl.skipToPrevious,
+        playing ? MediaControl.pause : MediaControl.play,
+        if (!s.isStream) MediaControl.skipToNext,
+      ],
+      androidCompactActionIndices: s.isStream ? const [0] : const [0, 1, 2],
+      systemActions: s.isStream ? const {} : const {MediaAction.seek},
+      processingState: switch (p) {
+        ProcessingState.idle =>
+          s.channel == null || !loading ? AudioProcessingState.idle : AudioProcessingState.loading,
+        ProcessingState.loading => AudioProcessingState.loading,
+        ProcessingState.buffering => AudioProcessingState.buffering,
+        ProcessingState.ready => AudioProcessingState.ready,
+        ProcessingState.completed => AudioProcessingState.ready,
+      },
+      playing: playing,
+      updatePosition: _player.position,
+      bufferedPosition: _player.bufferedPosition,
+      speed: _player.speed,
+      queueIndex: s.index,
+    );
+
+    // The player reports many times a second. The system works out the position
+    // by itself, so only tell it about real changes.
+    final last = playbackState.value;
+    final jumped = (next.updatePosition - last.position).abs() > const Duration(seconds: 1);
+    final same =
+        !jumped &&
+        next.playing == last.playing &&
+        next.processingState == last.processingState &&
+        next.queueIndex == last.queueIndex &&
+        next.controls.length == last.controls.length;
+    if (!same) playbackState.add(next);
+  }
+}

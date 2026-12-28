@@ -1,0 +1,50 @@
+name: radio_paradise_player
+description: An unofficial Android player for Radio Paradise.
+publish_to: 'none'
+version: 1.2.0+3
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.14.0
+  just_audio: ^0.10.6
+  bit_perfect:
+    path: packages/bit_perfect
+  audio_service: ^0.18.19
+  audio_session: ^0.2.4
+  http: ^1.7.0
+  shared_preferences: ^2.5.6
+  flutter_svg: ^2.6.0
+  url_launcher: ^6.3.3
+  cached_network_image: ^4.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  just_audio_platform_interface: ^4.6.0
+  crypto: ^3.0.0
+
+flutter:
+  # No Material icons. Icons are Untitled UI, see tool/fetch_icons.dart.
+  uses-material-design: false
+  assets:
+    - assets/icons/
+    - assets/licences/
+  fonts:
+    - family: Bricolage
+      fonts:
+        - asset: assets/fonts/Bricolage-1.ttf
+          weight: 600
+        - asset: assets/fonts/Bricolage-2.ttf
+          weight: 700
+    - family: InstrumentSans
+      fonts:
+        - asset: assets/fonts/InstrumentSans-1.ttf
+        - asset: assets/fonts/InstrumentSans-2.ttf
+          weight: 500
+        - asset: assets/fonts/InstrumentSans-3.ttf
+          weight: 600

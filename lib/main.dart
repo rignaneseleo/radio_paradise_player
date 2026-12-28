@@ -1,0 +1,74 @@
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api.dart';
+import 'brand.dart';
+import 'player.dart';
+import 'store.dart';
+import 'ui/player_screen.dart';
+import 'ui/theme.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  LicenseRegistry.addLicense(() async* {
+    for (final (name, path) in const [
+      ('Untitled UI Icons', 'assets/icons/LICENSE.txt'),
+      ('Bricolage Grotesque', 'assets/licences/Bricolage-Grotesque-OFL.txt'),
+      ('Instrument Sans', 'assets/licences/Instrument-Sans-OFL.txt'),
+    ]) {
+      yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString(path));
+    }
+  });
+  final store = Store(await SharedPreferences.getInstance());
+  final api = RadioApi(playerId: store.playerId);
+  final radio = await AudioService.init(
+    builder: () => RadioHandler(api, store),
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'playback',
+      androidNotificationChannelName: 'Playback',
+      androidNotificationIcon: 'drawable/ic_stat_radio',
+      androidNotificationOngoing: true,
+    ),
+  );
+  radio.init();
+  runApp(RadioApp(radio: radio, store: store, api: api));
+}
+
+/// Makes the three app-wide objects available to every widget.
+class Scope extends InheritedWidget {
+  const Scope({super.key, required this.radio, required this.store, required this.api, required super.child});
+
+  final RadioHandler radio;
+  final Store store;
+  final RadioApi api;
+
+  static Scope of(BuildContext context) => context.getInheritedWidgetOfExactType<Scope>()!;
+
+  @override
+  bool updateShouldNotify(Scope old) => false;
+}
+
+class RadioApp extends StatelessWidget {
+  const RadioApp({super.key, required this.radio, required this.store, required this.api});
+
+  final RadioHandler radio;
+  final Store store;
+  final RadioApi api;
+
+  @override
+  Widget build(BuildContext context) => Scope(
+    radio: radio,
+    store: store,
+    api: api,
+    child: MaterialApp(
+      title: Brand.name,
+      debugShowCheckedModeBanner: false,
+      theme: appTheme(),
+      home: const PlayerScreen(),
+    ),
+  );
+}
