@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.4.1
+
+- New logo: headphones around a play button
+
 ## 1.4.0
 
 - Votes and listener comments for every song, most popular or newest first
