@@ -12,6 +12,7 @@ import 'package:just_audio_platform_interface/just_audio_platform_interface.dart
 import 'package:radio_paradise_player/api.dart';
 import 'package:radio_paradise_player/models.dart';
 import 'package:radio_paradise_player/player.dart';
+import 'package:radio_paradise_player/song_server.dart';
 import 'package:radio_paradise_player/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -186,6 +187,24 @@ class FakeUsb implements BitPerfect {
   Future<AudioOutput> output() async => now;
 }
 
+/// Remembers what it was asked to prepare.
+class FakeServer implements SongSource {
+  List<String> prepared = [];
+
+  @override
+  void clear() {}
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  Future<List<Uri>> addresses(List<Uri> urls) async => urls;
+
+  @override
+  void prepare(List<Uri> urls, {required int bytes, Iterable<Uri> keep = const []}) =>
+      prepared = [for (final u in urls) u.pathSegments.last];
+}
+
 /// Six songs per request. Every third one is a station announcement.
 String playlistJson(Uri u) {
   final chan = int.parse(u.queryParameters['chan']!);
@@ -225,6 +244,7 @@ void main() {
   late FakePlatform platform;
   late RadioHandler radio;
   late FakeUsb usb;
+  late FakeServer server;
   late Store store;
   late List<Uri> requests;
   late bool online;
@@ -251,6 +271,7 @@ void main() {
       store,
       player: AudioPlayer(handleInterruptions: false, handleAudioSessionActivation: false),
       usb: usb = FakeUsb(),
+      server: server = FakeServer(),
       second: const Duration(milliseconds: 10),
       now: () => clock,
     );
@@ -508,6 +529,31 @@ void main() {
     await settle();
     expect(platform.player.playing, isFalse);
     expect(platform.player.lowestVolume, 1);
+  });
+
+  test('a skip shows the next song at once, and quick taps add up', () async {
+    radio.selectChannel(main0);
+    await settle();
+    expect(title(), 'Song 100');
+    radio.skipToNext();
+    expect(title(), 'Song 101');
+    radio.skipToNext();
+    // 102 is an announcement.
+    expect(title(), 'Song 103');
+    await settle();
+    expect(title(), 'Song 103');
+    expect(platform.player.index, 3);
+  });
+
+  test('the next songs are prepared, without announcements', () async {
+    radio.selectChannel(main0);
+    await settle();
+    expect(server.prepared, ['101.m4a', '103.m4a', '104.m4a']);
+    radio.skipToNext();
+    radio.skipToNext();
+    await settle();
+    // By now the queue has been extended past the announcement 105.
+    expect(server.prepared, ['104.m4a', '106.m4a', '107.m4a']);
   });
 
   test('repeated player reports do not flood the system', () async {

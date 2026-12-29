@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.3.0
+
+- Skipping is faster: the first seconds of the next songs and their pictures are loaded ahead
+- Share a song, or open it in Spotify, TIDAL, Qobuz, Apple Music and other installed music apps
+- Sign in with a Radio Paradise account to save your likes there
+
 ## 1.2.0
 
 - New name: Player for Radio Paradise. The application ID changed too, so it installs as a new app

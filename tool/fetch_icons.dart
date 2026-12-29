@@ -28,9 +28,11 @@ const icons = {
   'photo': ('Image01', false),
   'play': ('Play', true),
   'queue': ('List', false),
+  'share': ('Share01', false),
   'skip_next': ('SkipForward', true),
   'skip_prev': ('SkipBack', true),
   'trash': ('Trash01', false),
+  'user': ('User01', false),
 };
 
 Future<void> main() async {

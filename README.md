@@ -18,6 +18,7 @@ USB output.
 ## Features
 
 - Every Radio Paradise channel, joined live, with skip, previous and the list of songs coming up
+- Fast skipping: the first seconds of the next songs are already there
 - Lossless FLAC by default, or 320k, 128k and 64k AAC to save data
 - Bit-perfect output to USB DACs (Android 14+)
 - Lyrics, artist info, ratings, and the station's photo slideshow
@@ -25,9 +26,11 @@ USB output.
 - Sleep timer, by minutes or at the end of the song
 - Reconnects and keeps your place after a network drop
 - Layouts for phones, tablets and foldables, including half-open ones
-- Liked songs, saved on the phone. No account, ads or analytics
+- Liked songs, on the phone or in your Radio Paradise account. No ads or analytics
+- Share a song, or open it in Spotify, TIDAL, Qobuz, Apple Music or any other installed app that takes
+  Android's standard music search
 
-Not included: station accounts and voting, comments, offline downloads, Chromecast, Radio 2050 episodes.
+Not included: rating songs from 1 to 10, comments, offline downloads, Chromecast, Radio 2050 episodes.
 
 ## Install
 
@@ -69,7 +72,15 @@ This part has not been tested on many devices. Reports are welcome, working or n
 ## Privacy
 
 The app only talks to Radio Paradise servers. It sends a random ID made on first start, which the station's
-playlist API needs, and does not report what you play. Liked songs and settings stay on the phone.
+playlist API needs, and does not report what you play. Settings stay on the phone, and so do liked songs unless
+you sign in.
+
+Signing in to a Radio Paradise account is optional. Your password goes to the station once and is not kept. The
+session the station gives back is stored encrypted. While you are signed in, each like is saved in your account
+as a rating of 8 out of 10, because the station has no separate way to save songs. It never lowers a rating of
+7 or more that you gave before.
+
+"Open in" hands the song's title, artist and album to the app you pick, and nothing before you do.
 
 ## How it works
 

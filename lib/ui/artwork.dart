@@ -46,9 +46,13 @@ class Backdrop extends StatefulWidget {
     required this.fallback,
     required this.photos,
     required this.moving,
+    this.next = const [],
   });
 
   final Song? song;
+
+  /// Songs whose picture should be ready for a skip.
+  final List<Song> next;
   final String fallback;
   final bool photos;
 
@@ -64,7 +68,25 @@ class _BackdropState extends State<Backdrop> {
   Timer? _timer;
   int _i = 0;
 
-  List<String> get _slides => widget.photos ? (widget.song?.slides ?? const []) : const [];
+  /// A new song shows quickly, the slideshow fades slowly.
+  bool _newSong = true;
+
+  List<String> get _slides => _slidesOf(widget.song);
+  List<String> _slidesOf(Song? s) => widget.photos ? (s?.slides ?? const []) : const [];
+
+  void _prepareNext() {
+    for (final song in widget.next) {
+      final url = _slidesOf(song).firstOrNull ?? song.cover;
+      if (url.isEmpty) continue;
+      unawaited(precacheImage(CachedNetworkImageProvider(url), context, onError: (_, _) {}));
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _prepareNext();
+  }
 
   @override
   void initState() {
@@ -75,7 +97,11 @@ class _BackdropState extends State<Backdrop> {
   @override
   void didUpdateWidget(Backdrop old) {
     super.didUpdateWidget(old);
-    if (old.song?.eventId != widget.song?.eventId || old.photos != widget.photos) _i = 0;
+    if (old.song?.eventId != widget.song?.eventId || old.photos != widget.photos) {
+      _i = 0;
+      _newSong = true;
+      _prepareNext();
+    }
     if (old.moving != widget.moving || old.photos != widget.photos) _schedule();
   }
 
@@ -92,7 +118,12 @@ class _BackdropState extends State<Backdrop> {
     // Load first, so a slow network never shows an empty frame.
     var ok = true;
     await precacheImage(CachedNetworkImageProvider(slides[next]), context, onError: (_, _) => ok = false);
-    if (mounted && ok && identical(slides, _slides)) setState(() => _i = next);
+    if (mounted && ok && identical(slides, _slides)) {
+      setState(() {
+        _i = next;
+        _newSong = false;
+      });
+    }
   }
 
   @override
@@ -115,7 +146,7 @@ class _BackdropState extends State<Backdrop> {
           // Something to look at while the first photo loads, or if it can't.
           if (slides.isNotEmpty && cover.isNotEmpty) NetImage(cover),
           AnimatedSwitcher(
-            duration: Duration(milliseconds: still ? 0 : 1400),
+            duration: Duration(milliseconds: still ? 0 : (_newSong ? 300 : 1400)),
             layoutBuilder: (current, previous) =>
                 Stack(fit: StackFit.expand, children: [...previous, ?current]),
             child: _Drift(

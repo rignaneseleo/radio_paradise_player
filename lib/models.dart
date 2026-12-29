@@ -76,6 +76,9 @@ enum Quality {
   final String format;
   final int mbPerHour;
 
+  /// Enough of a song to play about 4 seconds, plus the file header.
+  int get startBytes => mbPerHour * 1000000 ~/ 3600 * 4 + 64 * 1024;
+
   static Quality fromCode(int? code) => values.firstWhere((q) => q.code == code, orElse: () => flac);
 }
 
@@ -89,6 +92,7 @@ class Song {
     this.year = '',
     this.duration = Duration.zero,
     this.rating = 0,
+    this.userRating = 0,
     this.cover = '',
     this.url = '',
     this.slides = const [],
@@ -104,6 +108,9 @@ class Song {
   final String year;
   final Duration duration;
   final double rating;
+
+  /// The signed-in listener's own rating, 0 for none.
+  final int userRating;
   final String cover;
   final String url;
   final List<String> slides;
@@ -135,6 +142,7 @@ class Song {
       year: _str(j['year']),
       duration: Duration(milliseconds: _int(j['duration'])),
       rating: _double(j['rating'] ?? j['listener_rating']),
+      userRating: _int(j['user_rating']),
       cover: _absolute(base, _str(j['cover_large'] ?? j['cover_art'] ?? j['cover'])),
       url: _str(j['gapless_url']),
       slides: [
@@ -154,6 +162,7 @@ class Song {
     'album': album,
     'year': year,
     'rating': rating,
+    if (userRating > 0) 'user_rating': userRating,
     'cover_large': cover,
   };
 }

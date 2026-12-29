@@ -4,9 +4,12 @@ A Flutter app with one screen, a few sheets, and one object that owns playback.
 
 | File | What it does |
 | --- | --- |
-| `lib/main.dart` | Starts the audio service and hands `Scope` (player, settings, API) to the widgets |
+| `lib/main.dart` | Starts the audio service and hands `Scope` (player, settings, API, account) to the widgets |
 | `lib/player.dart` | `RadioHandler`: queue, live position, skipping, reconnecting, sleep timer, media session |
 | `lib/api.dart` | Calls to the station |
+| `lib/song_server.dart` | Holds the first seconds of the next songs, see below |
+| `lib/account.dart` | Sign-in, and likes to and from the station |
+| `lib/song_links.dart` | Sharing, and opening songs in other music apps. The Android side is `MainActivity.kt` |
 | `lib/models.dart` | Channels, songs, playlists, sound qualities |
 | `lib/store.dart` | Settings and liked songs, in shared preferences |
 | `lib/ui/` | Player screen, sheets, artwork, theme |
@@ -26,6 +29,29 @@ before the queue runs out. That gives gapless play and skipping.
 - Channels without a song list (Radio 2050) use the plain live stream, without skipping.
 - The player reports many times a second. `_broadcast` only passes real changes to Android, or the lock screen
   falls behind.
+
+### Fast skipping
+
+`SongServer` is a small HTTP server on 127.0.0.1 that sits between the player and the station. Once the current
+song plays, it fetches the first seconds of the next three songs into memory. On a skip the player gets those at
+once, while the rest comes from the station.
+
+- `SongServerIsolate` runs it on its own thread, so a busy screen can't slow the music down.
+- Addresses contain a random key, so other apps can't use it.
+- If it can't start, the player gets the station's own addresses.
+- `network_security_config.xml` allows unencrypted traffic to 127.0.0.1 only.
+- The screen moves to the new song on the tap, before the player gets there.
+
+## Account
+
+Likes always change on the phone first. When signed in, `Account` turns them into ratings and queues them in
+`Store.unsentRatings`, so they survive being offline or an ended session. Unliking restores the rating from
+before, or sends 0 when there was none. Unliked songs are remembered, so they don't return with the next sync.
+
+## Open in
+
+The app asks Android which apps handle `MEDIA_PLAY_FROM_SEARCH`, the standard request to look up and play a song
+by name. There is no list of apps to maintain.
 
 ## Layouts
 

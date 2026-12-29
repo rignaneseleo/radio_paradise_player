@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:bit_perfect/bit_perfect.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../account.dart';
 import '../brand.dart';
 import '../main.dart';
 import '../models.dart';
 import '../player.dart';
+import '../song_links.dart';
 import 'artwork.dart';
 import 'theme.dart';
 
@@ -226,7 +229,14 @@ class _DetailsState extends State<_Details> {
           controller: widget.scroll,
           padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom),
           children: [
-            SheetTitle(song.title),
+            SheetTitle(
+              song.title,
+              trailing: UIconButton(
+                'share',
+                label: 'Share or open in another app',
+                onTap: () => showShare(context, song),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Column(
@@ -372,12 +382,22 @@ void showSleep(BuildContext context) {
 }
 
 class _Option extends StatelessWidget {
-  const _Option(this.title, {this.detail, this.selected = false, this.icon, required this.onTap});
+  const _Option(
+    this.title, {
+    this.detail,
+    this.selected = false,
+    this.icon,
+    this.picture,
+    required this.onTap,
+  });
 
   final String title;
   final String? detail;
   final bool selected;
   final String? icon;
+
+  /// Another app's icon, shown in place of [icon].
+  final Uint8List? picture;
   final VoidCallback? onTap;
 
   @override
@@ -391,7 +411,14 @@ class _Option extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           child: Row(
             children: [
-              if (icon != null) ...[UIcon(icon!, size: 22), const SizedBox(width: 16)],
+              if (picture != null) ...[
+                Image.memory(picture!, width: 28, height: 28, gaplessPlayback: true),
+                // Lines the names up with the options that have an icon.
+                const SizedBox(width: 10),
+              ] else if (icon != null) ...[
+                UIcon(icon!, size: 22),
+                const SizedBox(width: 16),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -431,13 +458,13 @@ String bitPerfectDetail(AudioOutput o, {required bool on}) {
 
 void showMenuSheet(BuildContext context) {
   final scope = Scope.of(context);
-  final store = scope.store;
+  final Scope(:store, :account) = scope;
   scope.radio.refreshOutput();
   showSheet<void>(
     context,
     initial: 0.8,
     (scroll) => ListenableBuilder(
-      listenable: store,
+      listenable: Listenable.merge([store, account]),
       builder: (context, _) => ListView(
         controller: scroll,
         padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
@@ -446,8 +473,20 @@ void showMenuSheet(BuildContext context) {
           _Option(
             'Liked songs',
             icon: 'heart',
-            detail: store.liked.isEmpty ? 'None yet' : '${store.liked.length} saved on this phone',
+            detail: store.liked.isEmpty
+                ? 'None yet'
+                : '${store.liked.length} saved ${account.signedIn ? 'in your account' : 'on this phone'}',
             onTap: () => _showLiked(context),
+          ),
+          _Option(
+            'Radio Paradise account',
+            icon: 'user',
+            detail: switch (account) {
+              Account(expired: true) => 'Sign in again to keep saving your likes',
+              Account(signedIn: true) => 'Signed in as ${account.username}',
+              _ => 'Sign in to save your likes there',
+            },
+            onTap: () => _showAccount(context),
           ),
           _Option(
             'Show photos',
@@ -509,7 +548,7 @@ void showMenuSheet(BuildContext context) {
 }
 
 void _showLiked(BuildContext context) {
-  final store = Scope.of(context).store;
+  final Scope(:store, :account) = Scope.of(context);
   showSheet<void>(
     context,
     initial: 0.9,
@@ -546,7 +585,7 @@ void _showLiked(BuildContext context) {
                 label: 'Remove ${s.title}',
                 size: 20,
                 color: muted,
-                onTap: () => store.toggleLike(s),
+                onTap: () => account.toggleLike(s),
               ),
             );
           },
@@ -554,4 +593,230 @@ void _showLiked(BuildContext context) {
       },
     ),
   );
+}
+
+// Share
+
+void showShare(BuildContext context, Song song) =>
+    showSheet<void>(context, initial: 0.6, (scroll) => _Share(song: song, scroll: scroll));
+
+class _Share extends StatefulWidget {
+  const _Share({required this.song, required this.scroll});
+
+  final Song song;
+  final ScrollController scroll;
+
+  @override
+  State<_Share> createState() => _ShareState();
+}
+
+class _ShareState extends State<_Share> {
+  late final _apps = SongLinks.musicApps();
+  String? _failed;
+
+  Future<void> _open(MusicApp app) async {
+    final opened = await SongLinks.openIn(app, widget.song);
+    if (!mounted) return;
+    opened ? Navigator.pop(context) : setState(() => _failed = app.name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final song = widget.song;
+    return FutureBuilder(
+      future: _apps,
+      builder: (context, snap) {
+        final apps = snap.data ?? const <MusicApp>[];
+        return ListView(
+          controller: widget.scroll,
+          padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
+          children: [
+            SheetTitle(song.title),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+              child: Text(song.artist, style: t.bodyLarge),
+            ),
+            _Option(
+              'Share song',
+              icon: 'share',
+              detail: 'Title, artist, album and a link',
+              onTap: () async {
+                await SongLinks.share(song);
+                if (context.mounted) Navigator.pop(context);
+              },
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+              child: Text('Open in', style: t.titleLarge),
+            ),
+            for (final app in apps) _Option(app.name, picture: app.icon, onTap: () => _open(app)),
+            if (_failed != null || (apps.isEmpty && snap.connectionState == ConnectionState.done))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
+                child: Text(
+                  _failed != null
+                      ? "Couldn't open $_failed."
+                      : 'Music apps such as Spotify, TIDAL or Qobuz show up here once they are installed.',
+                  style: t.bodyMedium,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// Account
+
+void _showAccount(BuildContext context) =>
+    showSheet<void>(context, initial: 0.9, (scroll) => _AccountSheet(scroll: scroll));
+
+class _AccountSheet extends StatefulWidget {
+  const _AccountSheet({required this.scroll});
+
+  final ScrollController scroll;
+
+  @override
+  State<_AccountSheet> createState() => _AccountSheetState();
+}
+
+class _AccountSheetState extends State<_AccountSheet> {
+  final _name = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    if (_busy) return;
+    final name = _name.text.trim();
+    if (name.isEmpty || _password.text.isEmpty) {
+      return setState(() => _error = 'Fill in your username and password.');
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    String? error;
+    try {
+      final ok = await Scope.of(context).account.signIn(name, _password.text);
+      if (!ok) error = "That username and password don't match.";
+    } catch (_) {
+      error = "Couldn't reach Radio Paradise. Check your connection and try again.";
+    }
+    if (!mounted) return;
+    if (error == null) {
+      _password.clear();
+      TextInput.finishAutofillContext();
+      FocusScope.of(context).unfocus();
+    }
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final account = Scope.of(context).account;
+    final t = Theme.of(context).textTheme;
+    final media = MediaQuery.of(context);
+    return ListenableBuilder(
+      listenable: account,
+      builder: (context, _) => ListView(
+        controller: widget.scroll,
+        padding: EdgeInsets.only(bottom: 24 + media.padding.bottom + media.viewInsets.bottom),
+        children: [
+          const SheetTitle('Radio Paradise account'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: account.signedIn && !account.expired
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Signed in as ${account.username}', style: t.bodyLarge),
+                      const SizedBox(height: 8),
+                      Text(_likesNote, style: t.bodyMedium),
+                      const SizedBox(height: 24),
+                      OutlinedButton(onPressed: account.signOut, child: const Text('Sign out')),
+                    ],
+                  )
+                : AutofillGroup(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          account.expired
+                              ? 'The station signed you out. Sign in again to keep saving your likes.'
+                              : 'Sign in to save the songs you like in your account.',
+                          style: t.bodyLarge,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(_likesNote, style: t.bodyMedium),
+                        const SizedBox(height: 24),
+                        TextField(
+                          controller: _name,
+                          autofillHints: const [AutofillHints.username],
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Username',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: _password,
+                          autofillHints: const [AutofillHints.password],
+                          obscureText: true,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _signIn(),
+                          decoration: const InputDecoration(
+                            labelText: 'Password',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        if (_error != null) ...[
+                          const SizedBox(height: 16),
+                          Text(_error!, style: t.titleMedium),
+                        ],
+                        const SizedBox(height: 24),
+                        FilledButton(
+                          onPressed: _busy ? null : _signIn,
+                          child: Text(_busy ? 'Signing in…' : 'Sign in'),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Your password goes only to radioparadise.com and is not kept on this phone.',
+                          style: t.bodyMedium,
+                        ),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: paper),
+                          onPressed: () => _openUrl(Brand.registerUrl),
+                          icon: const UIcon('external', size: 20),
+                          label: const Text('Create an account on radioparadise.com'),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static const _likesNote =
+      'The station saves songs as ratings, so a like counts as an ${Account.likeRating} out of 10. '
+      'A higher rating you gave a song before stays as it is.';
 }

@@ -1,10 +1,13 @@
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:audio_session/audio_session.dart';
 import 'package:bit_perfect/bit_perfect.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:radio_paradise_player/account.dart';
 import 'package:radio_paradise_player/api.dart';
 import 'package:radio_paradise_player/main.dart';
 import 'package:radio_paradise_player/models.dart';
@@ -29,7 +32,7 @@ void main() {
     for (var i = 0; i < 12; i++)
       Song(
         eventId: i,
-        songId: '$i',
+        songId: '${i + 1}',
         title: i == 0 ? longTitle : 'Song $i',
         artist: 'Artist $i',
         album: 'Album',
@@ -70,7 +73,7 @@ void main() {
       channel: const Channel(id: '0', title: 'The Main Mix', streamName: 'main-mix'),
       songs: songs,
     );
-    await tester.pumpWidget(RadioApp(radio: radio, store: store, api: api));
+    await tester.pumpWidget(RadioApp(radio: radio, store: store, api: api, account: Account(api, store)));
     await tester.pump(const Duration(seconds: 1));
   }
 
@@ -149,7 +152,61 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(tester.getSize(find.byType(SheetTitle)).width, 600);
   });
+
+  testWidgets('sharing offers the installed music apps', (tester) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('song_links'), (
+      c,
+    ) async {
+      calls.add(c);
+      return switch (c.method) {
+        'musicApps' => [
+          {'package': 'app.a', 'activity': 'app.a.Main', 'name': 'Music App', 'icon': _pixel},
+        ],
+        _ => true,
+      };
+    });
+    await show(tester, const Size(411, 914));
+    await tester.tap(find.byTooltip('Share or open in another app'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Share song'), findsOneWidget);
+    await tester.tap(find.text('Music App'));
+    await tester.pump();
+    expect(calls.last.method, 'openIn');
+    expect((calls.last.arguments as Map)['artist'], 'Artist 0');
+  });
+
+  for (final size in const [Size(320, 568), Size(914, 411), Size(1280, 800)]) {
+    testWidgets('the sign-in form fits $size with a keyboard and large text', (tester) async {
+      await show(tester, size, textScale: 2);
+      await tester.tap(find.byTooltip('Menu'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final account = find.text('Radio Paradise account');
+      await tester.scrollUntilVisible(account, 60, scrollable: find.byType(Scrollable).last);
+      await tester.ensureVisible(account);
+      await tester.pump();
+      await tester.tap(account);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      await tester.pump();
+      final button = find.text('Sign in');
+      await tester.scrollUntilVisible(button, 100, scrollable: find.byType(Scrollable).last);
+      await tester.ensureVisible(button);
+      await tester.pump();
+      await tester.tap(button);
+      await tester.pump();
+      expect(find.text('Fill in your username and password.'), findsOneWidget);
+    });
+  }
 }
+
+/// The smallest PNG there is.
+final _pixel = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+);
 
 Matcher _contains(Rect inner) => predicate<Rect>(
   (outer) => outer.contains(inner.topLeft) && inner.bottom <= outer.bottom && inner.right <= outer.right,

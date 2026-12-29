@@ -100,6 +100,7 @@ class _Player extends StatelessWidget {
         fallback: state.channel!.image,
         photos: Scope.of(context).store.showPhotos,
         moving: state.playing,
+        next: state.upcoming.take(2).toList(),
       ),
     );
     final topBar = _TopBar(state: state, accent: accent);
@@ -383,9 +384,36 @@ class _Panel extends StatelessWidget {
             style: t.displaySmall,
           ),
           const SizedBox(height: 8),
-          Text(song?.artist ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodyLarge),
-          if ((song?.albumLine ?? '').isNotEmpty)
-            Text(song!.albumLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodyMedium),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      song?.artist ?? '',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.bodyLarge,
+                    ),
+                    if ((song?.albumLine ?? '').isNotEmpty)
+                      Text(
+                        song!.albumLine,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.bodyMedium,
+                      ),
+                  ],
+                ),
+              ),
+              if (song != null && song.hasDetails)
+                UIconButton(
+                  'share',
+                  label: 'Share or open in another app',
+                  onTap: () => showShare(context, song),
+                ),
+            ],
+          ),
           const SizedBox(height: 20),
           if (!state.isStream) _Progress(radio: radio, song: song, accent: accent),
           const SizedBox(height: 12),
@@ -400,7 +428,7 @@ class _Panel extends StatelessWidget {
                     ? null
                     : () {
                         HapticFeedback.lightImpact();
-                        scope.store.toggleLike(song);
+                        scope.account.toggleLike(song);
                       },
               ),
               UIconButton(

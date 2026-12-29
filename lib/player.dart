@@ -8,6 +8,8 @@ import 'package:just_audio/just_audio.dart';
 
 import 'api.dart';
 import 'models.dart';
+import 'song_server.dart';
+import 'song_server_isolate.dart';
 import 'store.dart';
 
 enum SleepMode { off, timed, endOfSong }
@@ -82,9 +84,11 @@ class RadioHandler extends BaseAudioHandler {
     this._store, {
     AudioPlayer? player,
     BitPerfect? usb,
+    SongSource? server,
     @visibleForTesting this.second = const Duration(seconds: 1),
     @visibleForTesting this.now = DateTime.now,
   }) : _usb = usb ?? BitPerfect(),
+       _server = server ?? SongServerIsolate(),
        _player =
            player ??
            AudioPlayer(
@@ -93,6 +97,8 @@ class RadioHandler extends BaseAudioHandler {
                androidLoadControl: AndroidLoadControl(
                  minBufferDuration: Duration(seconds: 60),
                  maxBufferDuration: Duration(minutes: 2),
+                 // Start as soon as there is something to play. The default waits for 2.5 s.
+                 bufferForPlaybackDuration: Duration(milliseconds: 500),
                ),
              ),
            ) {
@@ -108,6 +114,9 @@ class RadioHandler extends BaseAudioHandler {
   static const _staleAfter = Duration(minutes: 45);
   static const _maxAttempts = 6;
 
+  /// How many songs ahead start instantly.
+  static const _prepared = 3;
+
   /// Tests shrink the waits and move the clock.
   final Duration second;
   final DateTime Function() now;
@@ -116,6 +125,7 @@ class RadioHandler extends BaseAudioHandler {
   final Store _store;
   final AudioPlayer _player;
   final BitPerfect _usb;
+  final SongSource _server;
 
   final state = ValueNotifier(const RadioState());
 
@@ -127,6 +137,7 @@ class RadioHandler extends BaseAudioHandler {
   bool _recovering = false;
   bool _extending = false;
   int _attempts = 0;
+  int _jumps = 0;
   DateTime _freshAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _streamPoll;
   Timer? _sleepTimer;
@@ -278,15 +289,33 @@ class RadioHandler extends BaseAudioHandler {
   Future<void> _open(List<Song> songs, int index, Duration start, int generation) async {
     await _applyOutput();
     if (generation != _generation) return;
-    await _player.setAudioSources(
-      [for (final s in songs) AudioSource.uri(Uri.parse(s.url))],
-      initialIndex: index,
-      initialPosition: start,
-    );
+    _server.clear();
+    final sources = await _sources(songs);
+    if (generation != _generation) return;
+    await _player.setAudioSources(sources, initialIndex: index, initialPosition: start);
     if (generation != _generation) return;
     _sourcesReady = true;
     unawaited(_player.play());
+    if (_player.processingState == ProcessingState.ready) _prepareNext();
     unawaited(_extendIfNeeded());
+  }
+
+  Future<List<AudioSource>> _sources(List<Song> songs) async => [
+    for (final uri in await _server.addresses([for (final s in songs) Uri.parse(s.url)]))
+      AudioSource.uri(uri),
+  ];
+
+  /// Gets the first seconds of the next songs, and keeps those of the last few
+  /// for going back.
+  void _prepareNext() {
+    final s = state.value;
+    if (!_sourcesReady || s.isStream) return;
+    Uri url(Song x) => Uri.parse(x.url);
+    _server.prepare(
+      s.songs.skip(s.index + 1).where((x) => x.canSkipTo).take(_prepared).map(url).toList(),
+      bytes: _store.quality.startBytes,
+      keep: s.songs.take(s.index + 1).skip(s.index < 2 ? 0 : s.index - 2).map(url),
+    );
   }
 
   Future<void> _loadStream(Channel c, int generation, bool autoplay) async {
@@ -330,8 +359,11 @@ class RadioHandler extends BaseAudioHandler {
       final known = {for (final x in state.value.songs) x.eventId};
       final fresh = more.songs.where((x) => !known.contains(x.eventId)).toList();
       if (fresh.isEmpty) return;
+      final sources = await _sources(fresh);
+      if (generation != _generation) return;
       _set(state.value.copyWith(songs: [...state.value.songs, ...fresh]));
-      await _player.addAudioSources([for (final x in fresh) AudioSource.uri(Uri.parse(x.url))]);
+      await _player.addAudioSources(sources);
+      _prepareNext();
       _freshAt = now();
       _publishQueue();
     } catch (_) {
@@ -342,20 +374,40 @@ class RadioHandler extends BaseAudioHandler {
   }
 
   void _onIndex(int? i) {
-    if (i == null || !_sourcesReady || state.value.isStream) return;
+    // While quick taps are still being worked off, the player reports songs already left behind.
+    if (i == null || !_sourcesReady || _jumps > 0 || state.value.isStream) return;
     if (i == state.value.index || i >= state.value.songs.length) return;
-    _set(state.value.copyWith(index: i));
-    _publishSong();
+    _show(i);
     if (state.value.sleep == SleepMode.endOfSong) {
       setSleep(SleepMode.off);
       pause();
     }
-    _extendIfNeeded();
+  }
+
+  void _show(int i) {
+    _set(state.value.copyWith(index: i));
+    _publishSong();
+    _prepareNext();
+    unawaited(_extendIfNeeded());
+  }
+
+  /// Shows the new song at once, without waiting for the player to get there.
+  Future<void> _jump(int i) async {
+    if (i != state.value.index) _show(i);
+    _jumps++;
+    try {
+      await _player.seek(Duration.zero, index: i);
+    } finally {
+      _jumps--;
+    }
+    _onIndex(_player.currentIndex);
   }
 
   void _onProcessingState(ProcessingState p) {
     if (p == ProcessingState.ready) {
       _attempts = 0;
+      // Not earlier, so it never slows down the song that is loading.
+      _prepareNext();
       if (state.value.error != null) _set(state.value.copyWith(error: () => null));
     }
     if (p == ProcessingState.completed && _sourcesReady && _player.playing) goLive();
@@ -435,6 +487,7 @@ class RadioHandler extends BaseAudioHandler {
     _recovering = false;
     _sourcesReady = false;
     await _player.stop();
+    await _server.close();
     // Hand the DAC back to other apps.
     output.value = await _usb.request(false);
     _set(state.value.copyWith(loading: false, error: () => null));
@@ -453,7 +506,7 @@ class RadioHandler extends BaseAudioHandler {
     }
     for (var i = from; i < state.value.songs.length; i++) {
       if (!state.value.songs[i].canSkipTo) continue;
-      await _player.seek(Duration.zero, index: i);
+      await _jump(i);
       if (!_player.playing) unawaited(_player.play());
       return;
     }
@@ -468,7 +521,7 @@ class RadioHandler extends BaseAudioHandler {
       return _player.seek(Duration.zero);
     }
     for (var p = i - 1; p >= 0; p--) {
-      if (state.value.songs[p].canSkipTo) return _player.seek(Duration.zero, index: p);
+      if (state.value.songs[p].canSkipTo) return _jump(p);
     }
     await _player.seek(Duration.zero);
   }

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'account.dart';
 import 'api.dart';
 import 'brand.dart';
 import 'player.dart';
@@ -35,16 +38,26 @@ Future<void> main() async {
     ),
   );
   radio.init();
-  runApp(RadioApp(radio: radio, store: store, api: api));
+  final account = Account(api, store);
+  unawaited(account.init());
+  runApp(RadioApp(radio: radio, store: store, api: api, account: account));
 }
 
-/// Makes the three app-wide objects available to every widget.
+/// Makes the four app-wide objects available to every widget.
 class Scope extends InheritedWidget {
-  const Scope({super.key, required this.radio, required this.store, required this.api, required super.child});
+  const Scope({
+    super.key,
+    required this.radio,
+    required this.store,
+    required this.api,
+    required this.account,
+    required super.child,
+  });
 
   final RadioHandler radio;
   final Store store;
   final RadioApi api;
+  final Account account;
 
   static Scope of(BuildContext context) => context.getInheritedWidgetOfExactType<Scope>()!;
 
@@ -53,17 +66,25 @@ class Scope extends InheritedWidget {
 }
 
 class RadioApp extends StatelessWidget {
-  const RadioApp({super.key, required this.radio, required this.store, required this.api});
+  const RadioApp({
+    super.key,
+    required this.radio,
+    required this.store,
+    required this.api,
+    required this.account,
+  });
 
   final RadioHandler radio;
   final Store store;
   final RadioApi api;
+  final Account account;
 
   @override
   Widget build(BuildContext context) => Scope(
     radio: radio,
     store: store,
     api: api,
+    account: account,
     child: MaterialApp(
       title: Brand.name,
       debugShowCheckedModeBanner: false,
