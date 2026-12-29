@@ -60,13 +60,22 @@ by name. There is no list of apps to maintain.
 
 | Shape | When | Layout |
 | --- | --- | --- |
-| `phone` | Narrower than 600 | Controls over the lower part of the picture |
+| `phone` | Narrower than 600 | Picture on top, controls below. The picture takes the height that is left |
 | `side` | Landscape, or nearly square like an unfolded phone | Picture left, controls right, queue below them if tall enough |
 | `tall` | Upright tablet | Picture on top, controls and queue below |
 | `tabletop` | Folded half open like a laptop | Picture above the fold, controls below |
 
 A foldable held half open like a book uses `side`, split exactly at the fold. `test/layout_test.dart` draws them
 all, at normal and double text size.
+
+## Look
+
+The screens are neutral: white on near-black, one font. Colour comes from the pictures.
+
+- `Slides` runs the slideshow and passes the current picture on, so the frame and the background always match.
+- `Ambient` fills the screen with a blurred, darkened copy. It blurs a 48 pixel copy once per picture. A live blur
+  would run again for every frame, because the progress bar keeps moving.
+- Margins and corners are `edge` and `corner` in `theme.dart`.
 
 ## Bit-perfect output
 

@@ -94,7 +94,7 @@ Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **Icons:** [Untitled UI](https://www.untitledui.com/license). Free to use in apps, but the files can't be
   redistributed, so `tool/fetch_icons.dart` downloads them instead of keeping them here.
-- **Fonts:** Bricolage Grotesque and Instrument Sans, SIL Open Font License, in `assets/licences`.
+- **Fonts:** Figtree, SIL Open Font License, in `assets/licences`.
 - **Music, covers, photos and song info** belong to Radio Paradise and their owners. They are loaded while the
   app runs and are not part of this repository. "Radio Paradise" is the station's name, used here only to say
   what the app plays.

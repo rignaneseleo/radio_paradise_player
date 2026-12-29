@@ -1,67 +1,63 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-const ink = Color(0xFF0B0C0E);
-const paper = Color(0xFFF4F1EA);
-final muted = paper.withValues(alpha: 0.64);
-final hairline = paper.withValues(alpha: 0.12);
+// The screens stay neutral: one font, white on near-black. All colour comes from the photos.
+const ink = Color(0xFF15131A);
+const paper = Color(0xFFFFFFFF);
+final muted = paper.withValues(alpha: 0.7);
+final hairline = paper.withValues(alpha: 0.16);
+
+/// The margin on both sides of every screen.
+const edge = 24.0;
+
+/// The corners of pictures, sheets and boxes.
+const corner = 16.0;
+
+/// The space around the shape of a small icon button. Pulling a button out by this much lines the
+/// icon up with the margin.
+const iconInset = 13.0;
 
 ThemeData appTheme() {
-  const body = 'InstrumentSans';
-  const display = 'Bricolage';
-  final scheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFF6E7F8A),
-    brightness: Brightness.dark,
-    surface: ink,
-    onSurface: paper,
-  );
+  const font = 'Figtree';
+  TextStyle style(double size, double height, FontWeight weight, {double spacing = 0, Color color = paper}) =>
+      TextStyle(
+        fontFamily: font,
+        fontSize: size,
+        height: height,
+        fontWeight: weight,
+        letterSpacing: spacing,
+        color: color,
+      );
   return ThemeData(
-    colorScheme: scheme,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: ink,
+      brightness: Brightness.dark,
+      surface: ink,
+      onSurface: paper,
+      primary: paper,
+      onPrimary: ink,
+    ),
     scaffoldBackgroundColor: ink,
-    fontFamily: body,
+    fontFamily: font,
     splashFactory: InkSparkle.splashFactory,
     actionIconTheme: ActionIconThemeData(backButtonIconBuilder: (_) => const UIcon('back')),
+    popupMenuTheme: PopupMenuThemeData(
+      color: const Color(0xFF26232D),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(corner)),
+    ),
     textTheme: TextTheme(
-      displaySmall: const TextStyle(
-        fontFamily: display,
-        fontSize: 34,
-        height: 1.06,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.8,
-        color: paper,
-      ),
-      headlineSmall: const TextStyle(
-        fontFamily: display,
-        fontSize: 26,
-        height: 1.1,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.4,
-        color: paper,
-      ),
-      titleLarge: const TextStyle(
-        fontFamily: display,
-        fontSize: 19,
-        height: 1.2,
-        fontWeight: FontWeight.w600,
-        color: paper,
-      ),
-      titleMedium: const TextStyle(
-        fontFamily: body,
-        fontSize: 16,
-        height: 1.3,
-        fontWeight: FontWeight.w600,
-        color: paper,
-      ),
-      bodyLarge: const TextStyle(fontFamily: body, fontSize: 17, height: 1.5, color: paper),
-      bodyMedium: TextStyle(fontFamily: body, fontSize: 14, height: 1.4, color: muted),
-      labelMedium: TextStyle(
-        fontFamily: body,
-        fontSize: 13,
-        height: 1.3,
-        fontWeight: FontWeight.w500,
+      displaySmall: style(28, 1.15, FontWeight.w700, spacing: -0.5),
+      headlineSmall: style(22, 1.2, FontWeight.w700, spacing: -0.3),
+      titleLarge: style(17, 1.3, FontWeight.w600),
+      titleMedium: style(16, 1.3, FontWeight.w600),
+      bodyLarge: style(16, 1.5, FontWeight.w400),
+      bodyMedium: style(14, 1.4, FontWeight.w400, color: muted),
+      labelMedium: style(
+        13,
+        1.3,
+        FontWeight.w500,
         color: muted,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
+      ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
     ),
   );
 }
@@ -91,6 +87,7 @@ class UIconButton extends StatelessWidget {
     required this.onTap,
     this.size = 24,
     this.color = paper,
+    this.marked = false,
   });
 
   final String icon;
@@ -99,12 +96,22 @@ class UIconButton extends StatelessWidget {
   final double size;
   final Color color;
 
+  /// Shows a dot below the icon, for something that is on.
+  final bool marked;
+
   @override
   Widget build(BuildContext context) => IconButton(
     onPressed: onTap,
     tooltip: label,
     constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-    icon: UIcon(icon, size: size, color: onTap == null ? color.withValues(alpha: 0.3) : color),
+    icon: Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        UIcon(icon, size: size, color: onTap == null ? color.withValues(alpha: 0.3) : color),
+        if (marked) const Positioned(bottom: -8, child: CircleAvatar(radius: 2.5, backgroundColor: paper)),
+      ],
+    ),
   );
 }
 
@@ -120,8 +127,9 @@ Future<T?> showSheet<T>(
   // Readable on wide screens, and next to the controls on a half-open foldable.
   constraints: const BoxConstraints(maxWidth: 600),
   anchorPoint: const Offset(double.maxFinite, double.maxFinite),
-  backgroundColor: const Color(0xFF15171A),
-  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+  backgroundColor: ink,
+  clipBehavior: Clip.antiAlias,
+  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(corner))),
   builder: (_) => DraggableScrollableSheet(
     expand: false,
     initialChildSize: initial,
@@ -139,12 +147,12 @@ class SheetTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 24, 12, 12),
+    padding: const EdgeInsets.fromLTRB(edge, 24, edge - iconInset, 12),
     child: Row(
       children: [
         Expanded(child: Text(text, style: Theme.of(context).textTheme.headlineSmall)),
         ?trailing,
-        UIconButton('close', label: 'Close', onTap: () => Navigator.pop(context)),
+        UIconButton('close', label: 'Close', size: 22, color: muted, onTap: () => Navigator.pop(context)),
       ],
     ),
   );

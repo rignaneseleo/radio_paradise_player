@@ -1,7 +1,7 @@
 import 'models.dart';
 
 enum CommentOrder {
-  popular('most_popular', 'Popular'),
+  popular('most_popular', 'Most popular'),
   newest('newest', 'Newest');
 
   const CommentOrder(this.code, this.label);

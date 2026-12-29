@@ -20,8 +20,7 @@ Future<void> main() async {
   LicenseRegistry.addLicense(() async* {
     for (final (name, path) in const [
       ('Untitled UI Icons', 'assets/icons/LICENSE.txt'),
-      ('Bricolage Grotesque', 'assets/licences/Bricolage-Grotesque-OFL.txt'),
-      ('Instrument Sans', 'assets/licences/Instrument-Sans-OFL.txt'),
+      ('Figtree', 'assets/licences/Figtree-OFL.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString(path));
     }

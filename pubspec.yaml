@@ -1,7 +1,7 @@
 name: radio_paradise_player
 description: An unofficial Android player for Radio Paradise.
 publish_to: 'none'
-version: 1.4.1+6
+version: 1.5.0+7
 
 environment:
   sdk: ^3.14.4
@@ -36,16 +36,13 @@ flutter:
     - assets/icons/
     - assets/licences/
   fonts:
-    - family: Bricolage
+    - family: Figtree
       fonts:
-        - asset: assets/fonts/Bricolage-1.ttf
-          weight: 600
-        - asset: assets/fonts/Bricolage-2.ttf
-          weight: 700
-    - family: InstrumentSans
-      fonts:
-        - asset: assets/fonts/InstrumentSans-1.ttf
-        - asset: assets/fonts/InstrumentSans-2.ttf
+        - asset: assets/fonts/Figtree-400.ttf
+          weight: 400
+        - asset: assets/fonts/Figtree-500.ttf
           weight: 500
-        - asset: assets/fonts/InstrumentSans-3.ttf
+        - asset: assets/fonts/Figtree-600.ttf
           weight: 600
+        - asset: assets/fonts/Figtree-700.ttf
+          weight: 700

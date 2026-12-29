@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.5.0
+
+- New look: the photo in a frame, on a blurred copy of itself, so the colour follows the pictures
+- Simpler player: play and skip in the middle, everything else in one row below
+- The song page, channels and menus share one font, one margin and one corner size
+
 ## 1.4.1
 
 - New logo: headphones around a play button

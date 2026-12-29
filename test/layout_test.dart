@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:audio_session/audio_session.dart';
 import 'package:bit_perfect/bit_perfect.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show Scrollable;
+import 'package:flutter/widgets.dart' show AxisDirection, Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -80,7 +80,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  Rect art(WidgetTester t) => t.getRect(find.byType(Backdrop));
+  Rect art(WidgetTester t) => t.getRect(find.byType(Photo));
   Rect play(WidgetTester t) => t.getRect(find.bySemanticsLabel('Play'));
 
   const screens = {
@@ -229,16 +229,23 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
       expect(find.bySemanticsLabel('Rated 6.4 out of 10 by 1,586 listeners'), findsOneWidget);
-      expect(find.text('Comments (22)'), findsOneWidget);
-      final list = find.byType(Scrollable).last;
+      expect(find.text('Comments 22'), findsOneWidget);
+      final list = find
+          .byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)
+          .last;
       await tester.scrollUntilVisible(find.text('Comment number 21'), 400, scrollable: list, maxScrolls: 200);
       expect(asked, ['most_popular 0', 'most_popular 20']);
 
-      await tester.scrollUntilVisible(find.text('Newest'), -400, scrollable: list, maxScrolls: 200);
-      await tester.ensureVisible(find.text('Newest'));
+      final sort = find.byTooltip('Sort comments');
+      await tester.scrollUntilVisible(sort, -400, scrollable: list, maxScrolls: 200);
+      await tester.ensureVisible(sort);
       await tester.pump();
+      await tester.tap(sort);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       await tester.tap(find.text('Newest'));
       await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       expect(asked.last, 'newest 0');
       await tester.scrollUntilVisible(find.text('Lyrics'), -400, scrollable: list, maxScrolls: 200);
       await tester.ensureVisible(find.text('Lyrics'));

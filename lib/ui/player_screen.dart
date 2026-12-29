@@ -29,11 +29,7 @@ class PlayerScreen extends StatelessWidget {
           builder: (context, _) {
             final s = scope.radio.state.value;
             if (s.channel == null) return ChannelPicker(state: s);
-            return CoverAccent(
-              cover: s.song?.cover ?? '',
-              builder: (context, colors) =>
-                  _Player(state: s, accent: colors.primary, onAccent: colors.onPrimary),
-            );
+            return _Player(state: s);
           },
         ),
       ),
@@ -43,7 +39,7 @@ class PlayerScreen extends StatelessWidget {
 
 /// How the picture and the controls share the screen.
 enum _Shape {
-  /// Phones: controls over the lower part of the picture.
+  /// Phones: picture on top, controls below.
   phone,
 
   /// Upright tablets: picture on top, controls and the queue next to each other below.
@@ -57,14 +53,9 @@ enum _Shape {
 }
 
 class _Player extends StatelessWidget {
-  const _Player({required this.state, required this.accent, required this.onAccent});
+  const _Player({required this.state});
 
   final RadioState state;
-  final Color accent;
-  final Color onAccent;
-
-  /// Keeps the slideshow going when the layout changes, for example on unfolding.
-  static final _art = GlobalKey();
 
   /// The fold, when it splits the screen in two: half open, or a real gap.
   static Rect? _fold(MediaQueryData media) {
@@ -85,27 +76,29 @@ class _Player extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Slides(
+    song: state.song,
+    fallback: state.channel!.image,
+    photos: Scope.of(context).store.showPhotos,
+    moving: state.playing,
+    next: state.upcoming.take(2).toList(),
+    builder: (context, url, fade) => Stack(
+      fit: StackFit.expand,
+      children: [
+        Ambient(url: url, fade: fade),
+        _layout(context, Photo(url: url, cover: state.song?.cover ?? '', fade: fade)),
+      ],
+    ),
+  );
+
+  Widget _layout(BuildContext context, Widget photo) {
     final media = MediaQuery.of(context);
     final size = media.size;
     final fold = _fold(media);
     final shape = _shape(size, fold);
     final hasQueue = state.upcoming.isNotEmpty;
-
-    final art = _Faded(
-      axis: shape == _Shape.side ? Axis.horizontal : Axis.vertical,
-      child: Backdrop(
-        key: _art,
-        song: state.song,
-        fallback: state.channel!.image,
-        photos: Scope.of(context).store.showPhotos,
-        moving: state.playing,
-        next: state.upcoming.take(2).toList(),
-      ),
-    );
-    final topBar = _TopBar(state: state, accent: accent);
-    Widget panel({bool showNext = true}) =>
-        _Panel(state: state, accent: accent, onAccent: onAccent, showNext: showNext);
+    final topBar = _TopBar(state: state);
+    Widget panel({bool showQueue = true}) => _Panel(state: state, showQueue: showQueue && hasQueue);
 
     switch (shape) {
       case _Shape.side:
@@ -113,7 +106,12 @@ class _Player extends StatelessWidget {
         final queue = hasQueue && size.height >= 720;
         return Row(
           children: [
-            Expanded(child: art),
+            Expanded(
+              child: SafeArea(
+                right: false,
+                child: Padding(padding: const EdgeInsets.all(edge), child: photo),
+              ),
+            ),
             if (fold != null) SizedBox(width: fold.width),
             SizedBox(
               width: width,
@@ -127,11 +125,9 @@ class _Player extends StatelessWidget {
                       // Room for the queue, whatever the title and text size.
                       ConstrainedBox(
                         constraints: BoxConstraints(maxHeight: size.height * 0.6),
-                        child: SingleChildScrollView(child: panel(showNext: false)),
+                        child: SingleChildScrollView(child: panel(showQueue: false)),
                       ),
-                      Expanded(
-                        child: _Queue(state: state, accent: accent),
-                      ),
+                      Expanded(child: _Queue(state: state)),
                     ] else
                       Expanded(
                         child: Center(child: SingleChildScrollView(child: panel())),
@@ -147,16 +143,7 @@ class _Player extends StatelessWidget {
         final queue = hasQueue && size.width >= 720;
         return Column(
           children: [
-            Expanded(
-              flex: 58,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  art,
-                  Positioned(top: 0, left: 0, right: 0, child: SafeArea(bottom: false, child: topBar)),
-                ],
-              ),
-            ),
+            Expanded(flex: 58, child: SafeArea(bottom: false, child: _under(topBar, photo))),
             Expanded(
               flex: 42,
               child: SafeArea(
@@ -166,19 +153,11 @@ class _Player extends StatelessWidget {
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(flex: 11, child: SingleChildScrollView(child: panel(showNext: false))),
-                          Expanded(
-                            flex: 9,
-                            child: _Queue(state: state, accent: accent),
-                          ),
+                          Expanded(flex: 11, child: SingleChildScrollView(child: panel(showQueue: false))),
+                          Expanded(flex: 9, child: _Queue(state: state)),
                         ],
                       )
-                    : Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 560),
-                          child: SingleChildScrollView(child: panel()),
-                        ),
-                      ),
+                    : _centred(panel()),
               ),
             ),
           ],
@@ -189,41 +168,38 @@ class _Player extends StatelessWidget {
           children: [
             SizedBox(
               height: fold!.top,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  art,
-                  Positioned(top: 0, left: 0, right: 0, child: SafeArea(bottom: false, child: topBar)),
-                ],
+              child: SafeArea(
+                bottom: false,
+                child: Padding(padding: const EdgeInsets.only(bottom: 16), child: _under(topBar, photo)),
               ),
             ),
             SizedBox(height: fold.height),
-            Expanded(
-              child: SafeArea(
-                top: false,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: SingleChildScrollView(reverse: true, child: panel()),
-                  ),
-                ),
-              ),
-            ),
+            Expanded(child: SafeArea(top: false, child: _centred(panel()))),
           ],
         );
 
       case _Shape.phone:
-        return LayoutBuilder(
-          builder: (context, box) => Stack(
+        return SafeArea(
+          child: Column(
             children: [
-              Positioned(top: 0, left: 0, right: 0, height: box.maxHeight * 0.66, child: art),
-              SafeArea(
-                child: Column(
-                  children: [
-                    topBar,
-                    // Keeps the controls reachable with very large text.
-                    Expanded(child: SingleChildScrollView(reverse: true, child: panel())),
-                  ],
+              topBar,
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) => Column(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: edge),
+                          child: photo,
+                        ),
+                      ),
+                      // Takes the height it needs, the picture gets the rest. Scrolls with very large text.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: box.maxHeight),
+                        child: SingleChildScrollView(reverse: true, child: panel()),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -231,14 +207,32 @@ class _Player extends StatelessWidget {
         );
     }
   }
+
+  static Widget _under(Widget topBar, Widget photo) => Column(
+    children: [
+      topBar,
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: edge),
+          child: photo,
+        ),
+      ),
+    ],
+  );
+
+  static Widget _centred(Widget panel) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 560),
+      child: SingleChildScrollView(reverse: true, child: panel),
+    ),
+  );
 }
 
 /// The songs coming up, always in view where there is room.
 class _Queue extends StatelessWidget {
-  const _Queue({required this.state, required this.accent});
+  const _Queue({required this.state});
 
   final RadioState state;
-  final Color accent;
 
   @override
   Widget build(BuildContext context) {
@@ -249,67 +243,31 @@ class _Queue extends StatelessWidget {
       itemCount: items.length + 1,
       itemBuilder: (context, n) => n == 0
           ? Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Text('Up next', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: accent)),
+              padding: const EdgeInsets.fromLTRB(edge, 0, edge, 8),
+              child: Text('Up next', style: Theme.of(context).textTheme.titleLarge),
             )
           : SongTile(song: state.songs[items[n - 1]], onTap: () => radio.skipToIndex(items[n - 1])),
     );
   }
 }
 
-/// Melts the picture into the background towards the controls.
-class _Faded extends StatelessWidget {
-  const _Faded({required this.axis, required this.child});
-
-  final Axis axis;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final vertical = axis == Axis.vertical;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        child,
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: vertical ? Alignment.topCenter : Alignment.centerLeft,
-              end: vertical ? Alignment.bottomCenter : Alignment.centerRight,
-              colors: [
-                ink.withValues(alpha: vertical ? 0.55 : 0),
-                ink.withValues(alpha: 0),
-                ink.withValues(alpha: vertical ? 0.1 : 0),
-                ink.withValues(alpha: 0.78),
-                ink,
-              ],
-              stops: const [0, 0.22, 0.45, 0.8, 1],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.state, required this.accent});
+  const _TopBar({required this.state});
 
   final RadioState state;
-  final Color accent;
 
   @override
   Widget build(BuildContext context) {
     final sleeping = state.sleep != SleepMode.off;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 8, 0),
+      padding: const EdgeInsets.fromLTRB(edge - 12, 4, edge - 12, 4),
       child: Row(
         children: [
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
               child: InkWell(
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(corner),
                 onTap: () => showChannels(context),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
@@ -335,8 +293,8 @@ class _TopBar extends StatelessWidget {
           ),
           UIconButton(
             'moon',
-            label: 'Sleep timer',
-            color: sleeping ? accent : paper,
+            label: sleeping ? 'Sleep timer, on' : 'Sleep timer',
+            marked: sleeping,
             onTap: () => showSleep(context),
           ),
           UIconButton('menu', label: 'Menu', onTap: () => showMenuSheet(context)),
@@ -347,14 +305,12 @@ class _TopBar extends StatelessWidget {
 }
 
 class _Panel extends StatelessWidget {
-  const _Panel({required this.state, required this.accent, required this.onAccent, required this.showNext});
+  const _Panel({required this.state, required this.showQueue});
 
   final RadioState state;
-  final Color accent;
-  final Color onAccent;
 
-  /// Whether to name the next song. Not needed when the queue is in view.
-  final bool showNext;
+  /// Whether to offer the queue. Not needed when it is in view.
+  final bool showQueue;
 
   @override
   Widget build(BuildContext context) {
@@ -362,157 +318,132 @@ class _Panel extends StatelessWidget {
     final radio = scope.radio;
     final t = Theme.of(context).textTheme;
     final song = state.song;
-    final liked = song != null && scope.store.isLiked(song);
-    final next = showNext ? state.upcoming.firstOrNull : null;
     final title = song?.title ?? '';
-    // The five buttons need 276.
-    final side = MediaQuery.sizeOf(context).width < 340 ? 16.0 : 24.0;
+    final byline = [song?.artist ?? '', song?.album ?? ''].where((s) => s.isNotEmpty).join(' · ');
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(side, 24, side, 12),
+      padding: const EdgeInsets.fromLTRB(edge, 24, edge, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (state.error != null) ...[
-            Text(state.error!, style: t.titleMedium?.copyWith(color: accent)),
-            const SizedBox(height: 12),
-          ],
+          if (state.error != null) ...[Text(state.error!, style: t.titleMedium), const SizedBox(height: 12)],
           Text(
             title.isEmpty ? state.channel!.title : title,
-            maxLines: 3,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: t.displaySmall,
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      song?.artist ?? '',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.bodyLarge,
-                    ),
-                    if ((song?.albumLine ?? '').isNotEmpty)
-                      Text(
-                        song!.albumLine,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.bodyMedium,
-                      ),
-                  ],
-                ),
-              ),
-              if (song != null && song.hasDetails) ...[
-                UIconButton(
-                  'comments',
-                  label: 'Votes and comments',
-                  onTap: () => showDetails(context, song, tab: SongTab.comments),
-                ),
-                UIconButton(
-                  'share',
-                  label: 'Share or open in another app',
-                  onTap: () => showShare(context, song),
-                ),
-              ],
-            ],
+          const SizedBox(height: 6),
+          Text(
+            byline,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.bodyLarge?.copyWith(color: muted),
           ),
           const SizedBox(height: 20),
-          if (!state.isStream) _Progress(radio: radio, song: song, accent: accent),
-          const SizedBox(height: 12),
+          if (!state.isStream) _Progress(radio: radio, song: song),
+          const SizedBox(height: 16),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              UIconButton(
-                liked ? 'heart_fill' : 'heart',
-                label: liked ? 'Remove from liked songs' : 'Like this song',
-                color: liked ? accent : paper,
-                onTap: song == null || !song.hasDetails
-                    ? null
-                    : () {
-                        HapticFeedback.lightImpact();
-                        scope.account.toggleLike(song);
-                      },
-              ),
               UIconButton(
                 'skip_prev',
                 label: 'Previous or restart',
-                size: 26,
+                size: 28,
                 onTap: state.isStream ? null : radio.skipToPrevious,
               ),
-              _PlayButton(state: state, accent: accent, onAccent: onAccent),
+              const SizedBox(width: 32),
+              _PlayButton(state: state),
+              const SizedBox(width: 32),
               UIconButton(
                 'skip_next',
                 label: 'Skip song',
-                size: 26,
+                size: 28,
                 onTap: state.isStream ? null : radio.skipToNext,
-              ),
-              UIconButton(
-                'lyrics',
-                label: 'Lyrics and artist',
-                onTap: song == null || !song.hasDetails ? null : () => showDetails(context, song),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          if (next != null)
-            InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => showQueue(context),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                child: Row(
-                  children: [
-                    Text('Next', style: t.labelMedium?.copyWith(color: accent)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '${next.title}, ${next.artist}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.bodyMedium,
-                      ),
-                    ),
-                    UIcon('queue', size: 20, color: muted),
-                  ],
-                ),
-              ),
-            ),
+          const SizedBox(height: 20),
+          _Actions(song: song, showQueue: showQueue),
         ],
       ),
     );
   }
 }
 
+/// Everything about the song besides playing it, in one quiet row.
+class _Actions extends StatelessWidget {
+  const _Actions({required this.song, required this.showQueue});
+
+  final Song? song;
+  final bool showQueue;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = Scope.of(context);
+    final s = song != null && song!.hasDetails ? song : null;
+    final liked = s != null && scope.store.isLiked(s);
+    Widget button(String icon, String label, void Function(Song)? onTap, {Color? color}) => UIconButton(
+      icon,
+      label: label,
+      size: 22,
+      color: color ?? muted,
+      onTap: s == null || onTap == null ? null : () => onTap(s),
+    );
+    return SizedBox(
+      height: 48,
+      child: LayoutBuilder(
+        builder: (context, box) => OverflowBox(
+          // Lines the outer icons up with the margin.
+          maxWidth: box.maxWidth + 2 * iconInset,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              button(liked ? 'heart_fill' : 'heart', liked ? 'Remove from liked songs' : 'Like this song', (
+                s,
+              ) {
+                HapticFeedback.lightImpact();
+                scope.account.toggleLike(s);
+              }, color: liked ? paper : null),
+              button('lyrics', 'Lyrics and artist', (s) => showDetails(context, s)),
+              button('comments', 'Votes and comments', (s) => showDetails(context, s, tab: SongTab.comments)),
+              button('share', 'Share or open in another app', (s) => showShare(context, s)),
+              if (showQueue)
+                UIconButton(
+                  'queue',
+                  label: 'Up next',
+                  size: 22,
+                  color: muted,
+                  onTap: () => showUpNext(context),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PlayButton extends StatelessWidget {
-  const _PlayButton({required this.state, required this.accent, required this.onAccent});
+  const _PlayButton({required this.state});
 
   final RadioState state;
-  final Color accent;
-  final Color onAccent;
 
   @override
   Widget build(BuildContext context) {
     final radio = Scope.of(context).radio;
     final active = state.playing || state.loading;
-    final still = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       button: true,
       label: active ? 'Pause' : 'Play',
       excludeSemantics: true,
-      child: AnimatedContainer(
-        duration: Duration(milliseconds: still ? 0 : 280),
-        curve: Curves.easeOutCubic,
-        width: 84,
-        height: 84,
-        decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(active ? 28 : 42)),
+      child: SizedBox.square(
+        dimension: 72,
         child: Material(
-          type: MaterialType.transparency,
+          color: paper,
+          shape: const CircleBorder(),
           child: InkWell(
-            borderRadius: BorderRadius.circular(active ? 28 : 42),
+            customBorder: const CircleBorder(),
             onTap: () {
               HapticFeedback.lightImpact();
               active ? radio.pause() : radio.play();
@@ -521,9 +452,9 @@ class _PlayButton extends StatelessWidget {
               child: state.loading
                   ? SizedBox.square(
                       dimension: 28,
-                      child: CircularProgressIndicator(strokeWidth: 3, color: onAccent),
+                      child: CircularProgressIndicator(strokeWidth: 3, color: ink),
                     )
-                  : UIcon(active ? 'pause' : 'play', size: 32, color: onAccent),
+                  : UIcon(active ? 'pause' : 'play', size: 28, color: ink),
             ),
           ),
         ),
@@ -533,11 +464,10 @@ class _PlayButton extends StatelessWidget {
 }
 
 class _Progress extends StatefulWidget {
-  const _Progress({required this.radio, required this.song, required this.accent});
+  const _Progress({required this.radio, required this.song});
 
   final RadioHandler radio;
   final Song? song;
-  final Color accent;
 
   @override
   State<_Progress> createState() => _ProgressState();
@@ -560,9 +490,9 @@ class _ProgressState extends State<_Progress> {
             SliderTheme(
               data: SliderThemeData(
                 trackHeight: 4,
-                activeTrackColor: widget.accent,
+                activeTrackColor: paper,
                 inactiveTrackColor: hairline,
-                thumbColor: widget.accent,
+                thumbColor: paper,
                 overlayShape: SliderComponentShape.noOverlay,
                 thumbShape: const RoundSliderThumbShape(
                   enabledThumbRadius: 6,

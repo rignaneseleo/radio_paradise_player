@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,7 +23,7 @@ class NetImage extends StatelessWidget {
     final blank = SizedBox(
       width: width,
       height: height,
-      child: transparent ? null : const ColoredBox(color: Color(0xFF23262A)),
+      child: transparent ? null : const ColoredBox(color: Color(0xFF232128)),
     );
     if (url.isEmpty) return blank;
     return CachedNetworkImage(
@@ -38,17 +39,21 @@ class NetImage extends StatelessWidget {
   }
 }
 
-/// The station's photo slideshow for a song, or its cover when photos are off.
-class Backdrop extends StatefulWidget {
-  const Backdrop({
+/// Runs the station's photo slideshow for a song and hands the current picture to [builder]. That is
+/// the cover when photos are off.
+class Slides extends StatefulWidget {
+  const Slides({
     super.key,
     required this.song,
     required this.fallback,
     required this.photos,
     required this.moving,
+    required this.builder,
     this.next = const [],
   });
 
+  /// Gets the address of the picture, and how long a change to it should take.
+  final Widget Function(BuildContext, String url, Duration fade) builder;
   final Song? song;
 
   /// Songs whose picture should be ready for a skip.
@@ -60,10 +65,10 @@ class Backdrop extends StatefulWidget {
   final bool moving;
 
   @override
-  State<Backdrop> createState() => _BackdropState();
+  State<Slides> createState() => _SlidesState();
 }
 
-class _BackdropState extends State<Backdrop> {
+class _SlidesState extends State<Slides> {
   static const _hold = Duration(seconds: 14);
   Timer? _timer;
   int _i = 0;
@@ -95,7 +100,7 @@ class _BackdropState extends State<Backdrop> {
   }
 
   @override
-  void didUpdateWidget(Backdrop old) {
+  void didUpdateWidget(Slides old) {
     super.didUpdateWidget(old);
     if (old.song?.eventId != widget.song?.eventId || old.photos != widget.photos) {
       _i = 0;
@@ -138,27 +143,145 @@ class _BackdropState extends State<Backdrop> {
     final cover = widget.song?.cover ?? '';
     final url = slides.isNotEmpty ? slides[_i % slides.length] : (cover.isNotEmpty ? cover : widget.fallback);
     final still = MediaQuery.disableAnimationsOf(context);
-    // The zoom must not spill past the gradient that covers this area.
-    return ClipRect(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Something to look at while the first photo loads, or if it can't.
-          if (slides.isNotEmpty && cover.isNotEmpty) NetImage(cover),
-          AnimatedSwitcher(
-            duration: Duration(milliseconds: still ? 0 : (_newSong ? 300 : 1400)),
-            layoutBuilder: (current, previous) =>
-                Stack(fit: StackFit.expand, children: [...previous, ?current]),
-            child: _Drift(
-              key: ValueKey(url),
-              enabled: !still && slides.isNotEmpty,
-              child: NetImage(url, transparent: slides.isNotEmpty),
+    return widget.builder(context, url, Duration(milliseconds: still ? 0 : (_newSong ? 300 : 1400)));
+  }
+}
+
+/// The current picture, sharp and framed. Fills its space as far as the shape of a photo allows.
+class Photo extends StatelessWidget {
+  const Photo({super.key, required this.url, required this.cover, required this.fade});
+
+  final String url;
+  final String cover;
+  final Duration fade;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    final isCover = url == cover;
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Too little room for a picture, for example with very large text.
+        if (box.maxHeight < 48) return const SizedBox.shrink();
+        final aspect = isCover ? 1.0 : (box.maxWidth / box.maxHeight).clamp(1.0, 16 / 9);
+        return Center(
+          child: AspectRatio(
+            aspectRatio: aspect,
+            // The zoom must not spill out of the frame.
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(corner),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Something to look at while the first photo loads, or if it can't.
+                  if (!isCover && cover.isNotEmpty) NetImage(cover),
+                  AnimatedSwitcher(
+                    duration: fade,
+                    layoutBuilder: (current, previous) =>
+                        Stack(fit: StackFit.expand, children: [...previous, ?current]),
+                    child: _Drift(
+                      key: ValueKey(url),
+                      enabled: !still && !isCover,
+                      child: NetImage(url, transparent: !isCover),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
+}
+
+/// A dark, blurred copy of the picture, to fill the screen behind everything.
+///
+/// The blur is worked out once per picture on a tiny copy. Blurring live would do it again for every
+/// frame, and the progress bar never stops moving.
+class Ambient extends StatefulWidget {
+  const Ambient({super.key, required this.url, required this.fade});
+
+  final String url;
+  final Duration fade;
+
+  @override
+  State<Ambient> createState() => _AmbientState();
+}
+
+class _AmbientState extends State<Ambient> {
+  static const _size = 48;
+  ui.Image? _image;
+  ImageStream? _stream;
+  late final _listener = ImageStreamListener(
+    (info, _) => _blur(info),
+    // Keeps the colours of the picture before.
+    onError: (_, _) {},
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_stream == null) _load();
+  }
+
+  @override
+  void didUpdateWidget(Ambient old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) _load();
+  }
+
+  void _load() {
+    _stream?.removeListener(_listener);
+    if (widget.url.isEmpty) return;
+    _stream = ResizeImage(
+      CachedNetworkImageProvider(widget.url),
+      width: _size,
+    ).resolve(createLocalImageConfiguration(context))..addListener(_listener);
+  }
+
+  void _blur(ImageInfo info) {
+    final source = info.image;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final area = Rect.fromLTWH(0, 0, _size.toDouble(), _size.toDouble());
+    canvas.clipRect(area);
+    canvas.drawImageRect(
+      source,
+      Rect.fromLTWH(0, 0, source.width.toDouble(), source.height.toDouble()),
+      area,
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..imageFilter = ui.ImageFilter.blur(sigmaX: 7, sigmaY: 7, tileMode: TileMode.clamp),
+    );
+    // Dark enough for white text on the brightest photo.
+    canvas.drawRect(area, Paint()..color = ink.withValues(alpha: 0.68));
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(_size, _size);
+    picture.dispose();
+    info.dispose();
+    if (mounted) setState(() => _image = image);
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: widget.fade,
+    layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
+    child: _image == null
+        ? const SizedBox.expand()
+        : RawImage(
+            key: ObjectKey(_image),
+            image: _image,
+            fit: BoxFit.fill,
+            filterQuality: FilterQuality.medium,
+          ),
+  );
 }
 
 /// A slow zoom that keeps still photos alive.
@@ -179,50 +302,6 @@ class _Drift extends StatelessWidget {
         );
 }
 
-/// Accent colour taken from the cover art.
-class CoverAccent extends StatefulWidget {
-  const CoverAccent({super.key, required this.cover, required this.builder});
-
-  final String cover;
-  final Widget Function(BuildContext, ColorScheme) builder;
-
-  @override
-  State<CoverAccent> createState() => _CoverAccentState();
-}
-
-class _CoverAccentState extends State<CoverAccent> {
-  ColorScheme? _scheme;
-
-  @override
-  void initState() {
-    super.initState();
-    _read();
-  }
-
-  @override
-  void didUpdateWidget(CoverAccent old) {
-    super.didUpdateWidget(old);
-    if (old.cover != widget.cover) _read();
-  }
-
-  Future<void> _read() async {
-    final cover = widget.cover;
-    if (cover.isEmpty) return;
-    try {
-      final s = await ColorScheme.fromImageProvider(
-        provider: CachedNetworkImageProvider(cover, maxWidth: 200),
-        brightness: Brightness.dark,
-      );
-      if (mounted && cover == widget.cover) setState(() => _scheme = s);
-    } catch (_) {
-      // Keep the previous colour.
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.builder(context, _scheme ?? Theme.of(context).colorScheme);
-}
-
 class SongTile extends StatelessWidget {
   const SongTile({super.key, required this.song, this.onTap, this.trailing});
 
@@ -236,7 +315,7 @@ class SongTile extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
+        padding: const EdgeInsets.fromLTRB(edge, 8, 12, 8),
         child: Row(
           children: [
             ClipRRect(

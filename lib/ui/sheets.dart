@@ -99,12 +99,12 @@ class _ChannelGrid extends StatelessWidget {
     final radio = Scope.of(context).radio;
     final scale = MediaQuery.textScalerOf(context).scale(1);
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, 24 + MediaQuery.paddingOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(edge, 4, edge, 24 + MediaQuery.paddingOf(context).bottom),
       sliver: SliverGrid.builder(
         gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 220,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
+          mainAxisSpacing: 16,
+          crossAxisSpacing: 16,
           mainAxisExtent: 160 + 56 * scale,
         ),
         itemCount: state.channels.length,
@@ -112,7 +112,7 @@ class _ChannelGrid extends StatelessWidget {
           final c = state.channels[i];
           final current = c.id == state.channel?.id;
           return InkWell(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(corner),
             onTap: () {
               radio.selectChannel(c);
               onPick?.call();
@@ -121,30 +121,20 @@ class _ChannelGrid extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: DecoratedBox(
-                    position: DecorationPosition.foreground,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      border: current ? Border.all(color: paper, width: 3) : null,
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: SizedBox.expand(child: NetImage(c.image, cacheWidth: 512)),
-                    ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(corner),
+                    child: SizedBox.expand(child: NetImage(c.image, cacheWidth: 512)),
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+                  padding: const EdgeInsets.only(top: 10),
                   child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.titleMedium),
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    current ? 'On now' : '${_thousands(c.listeners)} listening',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.labelMedium,
-                  ),
+                Text(
+                  current ? 'On now' : '${_thousands(c.listeners)} listening',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: current ? t.labelMedium?.copyWith(color: paper) : t.labelMedium,
                 ),
               ],
             ),
@@ -159,7 +149,7 @@ String _thousands(int n) => '$n'.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), 
 
 // Up next
 
-void showQueue(BuildContext context) {
+void showUpNext(BuildContext context) {
   final radio = Scope.of(context).radio;
   showSheet<void>(
     context,
@@ -240,15 +230,23 @@ class _DetailsState extends State<_Details> {
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(24, 28, 24, 32 + MediaQuery.paddingOf(context).bottom),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: paper),
-                  onPressed: () => _openUrl('${Brand.songUrl}${widget.song.songId}'),
-                  icon: const UIcon('external', size: 20),
-                  label: const Text('Open on radioparadise.com'),
-                ),
+              padding: EdgeInsets.fromLTRB(edge, 28, edge, 32 + MediaQuery.paddingOf(context).bottom),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextButton.icon(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: paper),
+                    onPressed: () => showShare(context, widget.song),
+                    icon: const UIcon('share', size: 20),
+                    label: const Text('Share or open in another app'),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: paper),
+                    onPressed: () => _openUrl('${Brand.songUrl}${widget.song.songId}'),
+                    icon: const UIcon('external', size: 20),
+                    label: const Text('Open on radioparadise.com'),
+                  ),
+                ],
               ),
             ),
           ),
@@ -263,53 +261,66 @@ class _DetailsState extends State<_Details> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SheetTitle(
-          song.title,
-          trailing: UIconButton(
-            'share',
-            label: 'Share or open in another app',
-            onTap: () => showShare(context, song),
-          ),
-        ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.fromLTRB(edge, 24, edge - iconInset, 0),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(corner),
                 child: NetImage(song.cover, width: 88, height: 88, cacheWidth: 264),
               ),
               const SizedBox(width: 16),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(song.artist, style: t.bodyLarge),
-                    if (song.albumLine.isNotEmpty) Text(song.albumLine, style: t.bodyMedium),
-                  ],
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 88),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(song.title, style: t.headlineSmall),
+                      const SizedBox(height: 4),
+                      Text(song.artist, style: t.bodyMedium),
+                      if (song.albumLine.isNotEmpty) Text(song.albumLine, style: t.bodyMedium),
+                    ],
+                  ),
                 ),
+              ),
+              UIconButton(
+                'close',
+                label: 'Close',
+                size: 22,
+                color: muted,
+                onTap: () => Navigator.pop(context),
               ),
             ],
           ),
         ),
         if (d != null && d.distribution.length == 10 && d.votes > 0)
-          Padding(padding: const EdgeInsets.fromLTRB(24, 24, 24, 0), child: _Votes(d)),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
-          child: Wrap(
-            children: [
-              for (final tab in SongTab.values)
-                _Choice(
-                  switch (tab) {
-                    SongTab.lyrics => 'Lyrics',
-                    SongTab.comments =>
-                      d == null || d.comments == 0 ? 'Comments' : 'Comments (${_thousands(d.comments)})',
-                    SongTab.artist => 'Artist',
-                  },
-                  selected: tab == _tab,
-                  onTap: () => setState(() => _tab = tab),
-                ),
-            ],
+          Padding(padding: const EdgeInsets.fromLTRB(edge, 28, edge, 0), child: _Votes(d)),
+        Container(
+          margin: const EdgeInsets.fromLTRB(edge, 20, edge, 20),
+          width: double.infinity,
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: hairline)),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final tab in SongTab.values)
+                  _Tab(
+                    switch (tab) {
+                      SongTab.lyrics => 'Lyrics',
+                      SongTab.comments =>
+                        d == null || d.comments == 0 ? 'Comments' : 'Comments ${_thousands(d.comments)}',
+                      SongTab.artist => 'Artist',
+                    },
+                    selected: tab == _tab,
+                    onTap: () => setState(() => _tab = tab),
+                  ),
+              ],
+            ),
           ),
         ),
       ],
@@ -330,7 +341,7 @@ class _DetailsState extends State<_Details> {
     if (lyrics) {
       return Text(
         d.lyrics.isEmpty ? 'No lyrics for this one.' : d.lyrics,
-        style: d.lyrics.isEmpty ? t.bodyMedium : t.bodyLarge?.copyWith(fontSize: 19, height: 1.55),
+        style: d.lyrics.isEmpty ? t.bodyMedium : t.bodyLarge?.copyWith(fontSize: 18, height: 1.6),
       );
     }
     return Column(
@@ -340,13 +351,13 @@ class _DetailsState extends State<_Details> {
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(corner),
               child: AspectRatio(aspectRatio: 16 / 10, child: NetImage(d.artistImage, cacheWidth: 900)),
             ),
           ),
         Text(
           d.bio.isEmpty ? 'Nothing about ${widget.song.artist} yet.' : d.bio,
-          style: d.bio.isEmpty ? t.bodyMedium : t.bodyLarge?.copyWith(fontSize: 16),
+          style: d.bio.isEmpty ? t.bodyMedium : t.bodyLarge,
         ),
       ],
     );
@@ -362,9 +373,8 @@ class _Loading extends StatelessWidget {
   );
 }
 
-/// One of a few options next to each other.
-class _Choice extends StatelessWidget {
-  const _Choice(this.label, {required this.selected, required this.onTap});
+class _Tab extends StatelessWidget {
+  const _Tab(this.label, {required this.selected, required this.onTap});
 
   final String label;
   final bool selected;
@@ -375,15 +385,18 @@ class _Choice extends StatelessWidget {
     button: true,
     selected: selected,
     child: InkWell(
-      borderRadius: BorderRadius.circular(24),
       onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(color: selected ? hairline : null, borderRadius: BorderRadius.circular(24)),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(color: selected ? paper : muted),
+      child: Padding(
+        padding: const EdgeInsets.only(right: 28),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(width: 2, color: selected ? paper : Colors.transparent)),
+          ),
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(color: selected ? paper : muted),
+          ),
         ),
       ),
     ),
@@ -414,13 +427,13 @@ class _Votes extends StatelessWidget {
                 for (var i = 0; i < votes.length; i++)
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.only(right: 6),
                       child: Column(
                         children: [
                           Container(
-                            height: 4 + 56 * votes[i] / max,
+                            height: 4 + 44 * votes[i] / max,
                             decoration: BoxDecoration(
-                              color: votes[i] == max ? paper : paper.withValues(alpha: 0.3),
+                              color: votes[i] == max ? paper : hairline,
                               borderRadius: BorderRadius.circular(4),
                             ),
                           ),
@@ -532,14 +545,30 @@ class _CommentsState extends State<_Comments> {
       itemCount: _items.length + 2,
       itemBuilder: (context, i) {
         if (i == 0) {
-          return Transform.translate(
-            // Lines up with the tabs above.
-            offset: const Offset(-8, 0),
-            child: Wrap(
-              children: [
+          return Align(
+            alignment: Alignment.centerLeft,
+            child: PopupMenuButton(
+              tooltip: 'Sort comments',
+              initialValue: _order,
+              onSelected: _sort,
+              itemBuilder: (_) => [
                 for (final o in CommentOrder.values)
-                  _Choice(o.label, selected: o == _order, onTap: () => _sort(o)),
+                  PopupMenuItem(
+                    value: o,
+                    child: Text(o.label, style: t.titleMedium),
+                  ),
               ],
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(child: Text(_order.label, style: t.labelMedium)),
+                    const SizedBox(width: 4),
+                    UIcon('chevron_down', size: 16, color: muted),
+                  ],
+                ),
+              ),
             ),
           );
         }
@@ -575,10 +604,9 @@ class _CommentView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final body = t.bodyLarge?.copyWith(fontSize: 16);
     final c = comment;
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 20),
+      padding: EdgeInsets.only(top: first ? 4 : 20, bottom: 20),
       decoration: first
           ? null
           : BoxDecoration(
@@ -587,47 +615,29 @@ class _CommentView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              ExcludeSemantics(
-                child: CircleAvatar(
-                  radius: 18,
-                  backgroundColor: hairline,
-                  child: Text(
-                    c.author.isEmpty ? '?' : c.author.characters.first.toUpperCase(),
-                    textScaler: TextScaler.noScaling,
-                    style: t.titleMedium,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    text: c.author,
-                    style: t.titleMedium,
-                    children: [TextSpan(text: '   ${c.age}', style: t.labelMedium)],
-                  ),
-                ),
-              ),
-            ],
+          Text.rich(
+            TextSpan(
+              text: c.author,
+              style: t.titleMedium,
+              children: [TextSpan(text: '   ${c.age}', style: t.labelMedium)],
+            ),
           ),
           for (final b in c.body)
             Padding(
-              padding: EdgeInsets.only(top: 12, left: 12.0 * (b.depth - 1).clamp(0, 3)),
+              padding: EdgeInsets.only(top: 8, left: 12.0 * (b.depth - 1).clamp(0, 3)),
               child: b.depth == 0
-                  ? Text.rich(_spans(b, body))
+                  ? Text.rich(_spans(b, t.bodyLarge))
                   : Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: paper.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(corner),
                       ),
                       child: Text.rich(_spans(b, t.bodyMedium)),
                     ),
             ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Semantics(
             label: '${c.up} up, ${c.down} down',
             excludeSemantics: true,
