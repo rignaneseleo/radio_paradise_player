@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.4.0
+
+- Votes and listener comments for every song, most popular or newest first
+- The song page now has its cover and the votes on top, with lyrics, comments and artist below
+
 ## 1.3.0
 
 - Skipping is faster: the first seconds of the next songs and their pictures are loaded ahead

@@ -406,12 +406,18 @@ class _Panel extends StatelessWidget {
                   ],
                 ),
               ),
-              if (song != null && song.hasDetails)
+              if (song != null && song.hasDetails) ...[
+                UIconButton(
+                  'comments',
+                  label: 'Votes and comments',
+                  onTap: () => showDetails(context, song, tab: SongTab.comments),
+                ),
                 UIconButton(
                   'share',
                   label: 'Share or open in another app',
                   onTap: () => showShare(context, song),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 20),

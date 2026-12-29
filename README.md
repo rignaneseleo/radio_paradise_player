@@ -21,7 +21,7 @@ USB output.
 - Fast skipping: the first seconds of the next songs are already there
 - Lossless FLAC by default, or 320k, 128k and 64k AAC to save data
 - Bit-perfect output to USB DACs (Android 14+)
-- Lyrics, artist info, ratings, and the station's photo slideshow
+- Lyrics, artist info, votes and listener comments, and the station's photo slideshow
 - Background play, lock screen and headset controls, and Android Auto browsing
 - Sleep timer, by minutes or at the end of the song
 - Reconnects and keeps your place after a network drop
@@ -30,7 +30,7 @@ USB output.
 - Share a song, or open it in Spotify, TIDAL, Qobuz, Apple Music or any other installed app that takes
   Android's standard music search
 
-Not included: rating songs from 1 to 10, comments, offline downloads, Chromecast, Radio 2050 episodes.
+Not included: rating songs from 1 to 10, writing or voting on comments, offline downloads, Chromecast, Radio 2050 episodes.
 
 ## Install
 

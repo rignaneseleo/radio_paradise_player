@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'comments.dart';
 import 'models.dart';
 
 /// The station no longer accepts the sign-in.
@@ -22,22 +23,30 @@ class RadioApi {
   /// The signed-in listener's cookies. Empty means anonymous.
   Map<String, String> session = const {};
 
-  String get _cookie => [for (final c in session.entries) '${c.key}=${c.value}'].join('; ');
+  /// The cookies the station gives anyone who visits. Comments need them.
+  Map<String, String> _visitor = const {};
 
-  Future<dynamic> _get(String path, Map<String, String> query) async => _decode(
-    await _client
-        .get(
-          Uri.https(_host, path, query),
-          headers: {'Accept': 'application/json', if (session.isNotEmpty) 'Cookie': _cookie},
-        )
-        .timeout(const Duration(seconds: 15)),
-  );
+  static String _cookie(Map<String, String> c) =>
+      [for (final e in c.entries) '${e.key}=${e.value}'].join('; ');
+
+  Future<dynamic> _get(String path, Map<String, String> query, {Map<String, String>? cookies}) async =>
+      _decode(
+        await _client
+            .get(
+              Uri.https(_host, path, query),
+              headers: {
+                'Accept': 'application/json',
+                if ((cookies ?? session).isNotEmpty) 'Cookie': _cookie(cookies ?? session),
+              },
+            )
+            .timeout(const Duration(seconds: 15)),
+      );
 
   dynamic _decode(http.Response res) {
     if (res.statusCode != 200) throw http.ClientException('HTTP ${res.statusCode}');
     final body = utf8.decode(res.bodyBytes);
     // Plain text with status 200.
-    if (body.trim() == 'auth failure') throw const SignedOut();
+    if (const {'auth failure', 'cookie auth failure'}.contains(body.trim())) throw const SignedOut();
     return jsonDecode(body);
   }
 
@@ -60,7 +69,10 @@ class RadioApi {
   /// Extends the session. Returns the new cookies, or null when there are none.
   Future<Map<String, String>?> refreshSession() async {
     final res = await _client
-        .get(Uri.https(_host, '/api/auth'), headers: {'Accept': 'application/json', 'Cookie': _cookie})
+        .get(
+          Uri.https(_host, '/api/auth'),
+          headers: {'Accept': 'application/json', 'Cookie': _cookie(session)},
+        )
         .timeout(const Duration(seconds: 15));
     _decode(res);
     final cookies = {...session, ..._sessionCookies(res)};
@@ -125,5 +137,39 @@ class RadioApi {
   Future<SongDetails> details(String songId) async {
     final data = await _get('/siteapi.php', {'file': 'music::song', 'withWiki': 'true', 'song_id': songId});
     return SongDetails.fromJson((data as Map).cast<String, dynamic>());
+  }
+
+  /// Listener comments on a song, a page at a time. Reading them needs no account, so the
+  /// listener's own session is never sent along.
+  Future<CommentPage> comments(
+    String songId, {
+    CommentOrder order = CommentOrder.popular,
+    int offset = 0,
+  }) async {
+    Future<dynamic> load() => _get('/siteapi.php', {
+      'file': 'comments::list',
+      'song_id': songId,
+      'comments_num': '20',
+      'order': order.code,
+      'comments_offset': '$offset',
+    }, cookies: _visitor);
+
+    if (_visitor.isEmpty) await _visit();
+    dynamic data;
+    try {
+      data = await load();
+    } on SignedOut {
+      await _visit();
+      data = await load();
+    }
+    return CommentPage.fromJson((data as Map).cast<String, dynamic>());
+  }
+
+  Future<void> _visit() async {
+    final res = await _client
+        .get(Uri.https(_host, '/api/auth'), headers: const {'Accept': 'application/json'})
+        .timeout(const Duration(seconds: 15));
+    _decode(res);
+    _visitor = _sessionCookies(res);
   }
 }

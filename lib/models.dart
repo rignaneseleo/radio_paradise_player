@@ -202,6 +202,7 @@ class SongDetails {
     this.rating = '',
     this.votes = 0,
     this.distribution = const [],
+    this.comments = 0,
   });
 
   final String lyrics;
@@ -212,6 +213,9 @@ class SongDetails {
 
   /// Votes for each score from 1 to 10.
   final List<int> distribution;
+
+  /// How many listener comments there are.
+  final int comments;
 
   factory SongDetails.fromJson(Map<String, dynamic> j) {
     final dist = j['ratings_dist'];
@@ -225,26 +229,29 @@ class SongDetails {
       rating: _str(j['avg_rating']),
       votes: _int(j['ratings_num']),
       distribution: dist is List ? dist.map(_int).toList() : const [],
+      comments: _int(j['total_comments']),
     );
   }
 }
 
 /// Turns the small amount of HTML the API returns into readable text.
-String plainText(String html) {
+String plainText(String html) =>
+    decodeEntities(htmlLines(html).replaceAll(RegExp(r'<[^>]+>'), ''))
+        .replaceAll('\r', '')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+
+/// Makes line breaks out of the tags that stand for them.
+String htmlLines(String html) => html
+    .replaceAll(RegExp(r'\r?\n?\s*<br\s*/?>\s*?\r?\n?', caseSensitive: false), '\n')
+    .replaceAll(RegExp(r'</p>\s*', caseSensitive: false), '\n\n');
+
+String decodeEntities(String text) {
   const entities = {'amp': '&', 'lt': '<', 'gt': '>', 'quot': '"', 'apos': "'", 'nbsp': ' '};
-  return html
-      .replaceAll(RegExp(r'\r?\n?\s*<br\s*/?>\s*?\r?\n?', caseSensitive: false), '\n')
-      .replaceAll(RegExp(r'</p>\s*', caseSensitive: false), '\n\n')
-      .replaceAll(RegExp(r'<[^>]+>'), '')
-      .replaceAllMapped(RegExp(r'&(#x?[0-9a-fA-F]+|\w+);'), (m) {
-        final e = m[1]!;
-        if (!e.startsWith('#')) return entities[e] ?? m[0]!;
-        final code = e.startsWith('#x')
-            ? int.tryParse(e.substring(2), radix: 16)
-            : int.tryParse(e.substring(1));
-        return code == null || code > 0x10FFFF ? m[0]! : String.fromCharCode(code);
-      })
-      .replaceAll('\r', '')
-      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-      .trim();
+  return text.replaceAllMapped(RegExp(r'&(#x?[0-9a-fA-F]+|\w+);'), (m) {
+    final e = m[1]!;
+    if (!e.startsWith('#')) return entities[e] ?? m[0]!;
+    final code = e.startsWith('#x') ? int.tryParse(e.substring(2), radix: 16) : int.tryParse(e.substring(1));
+    return code == null || code > 0x10FFFF ? m[0]! : String.fromCharCode(code);
+  });
 }

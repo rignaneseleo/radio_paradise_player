@@ -10,6 +10,7 @@ A Flutter app with one screen, a few sheets, and one object that owns playback.
 | `lib/song_server.dart` | Holds the first seconds of the next songs, see below |
 | `lib/account.dart` | Sign-in, and likes to and from the station |
 | `lib/song_links.dart` | Sharing, and opening songs in other music apps. The Android side is `MainActivity.kt` |
+| `lib/comments.dart` | Listener comments, and turning their HTML into plain blocks of text and quotes |
 | `lib/models.dart` | Channels, songs, playlists, sound qualities |
 | `lib/store.dart` | Settings and liked songs, in shared preferences |
 | `lib/ui/` | Player screen, sheets, artwork, theme |

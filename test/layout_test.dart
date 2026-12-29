@@ -6,6 +6,8 @@ import 'package:bit_perfect/bit_perfect.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:radio_paradise_player/account.dart';
 import 'package:radio_paradise_player/api.dart';
@@ -47,6 +49,7 @@ void main() {
     double textScale = 1,
     ui.Rect? fold,
     ui.DisplayFeatureState posture = ui.DisplayFeatureState.postureHalfOpened,
+    http.Client? client,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -60,7 +63,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     SharedPreferences.setMockInitialValues({});
     final store = Store(await SharedPreferences.getInstance());
-    final api = RadioApi(playerId: 't');
+    final api = RadioApi(playerId: 't', client: client);
     await AudioSession.instance;
     final radio = RadioHandler(
       api,
@@ -176,6 +179,75 @@ void main() {
     expect(calls.last.method, 'openIn');
     expect((calls.last.arguments as Map)['artist'], 'Artist 0');
   });
+
+  for (final size in const [Size(320, 568), Size(914, 411), Size(1280, 800)]) {
+    testWidgets('votes and comments fit $size with large text, and load on', (tester) async {
+      final asked = <String>[];
+      final client = MockClient((r) async {
+        final q = r.url.queryParameters;
+        if (q['file'] == 'music::song') {
+          return http.Response(
+            jsonEncode({
+              'avg_rating': 6.4,
+              'ratings_num': '1586',
+              'ratings_dist': [4, 2, 5, 6, 9, 30, 70, 40, 8, 3],
+              'total_comments': 22,
+              'lyrics': 'La la la',
+            }),
+            200,
+          );
+        }
+        if (q['file'] == 'comments::list') {
+          final from = int.parse(q['comments_offset']!);
+          asked.add('${q['order']} $from');
+          return http.Response(
+            jsonEncode({
+              'total_comments': '22',
+              'more_comments': from == 0,
+              'more_offset': 20,
+              'comments': [
+                for (var i = from; i < (from == 0 ? 20 : 22); i++)
+                  {
+                    'cid': '$i',
+                    'username': 'listener_with_a_long_name_$i',
+                    'posted_time': '6 years ago',
+                    'upvotes': 18,
+                    'message': '<b>x wrote:</b><div class="quote">Quote</div>Comment number $i',
+                  },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 200);
+      });
+      await show(tester, size, textScale: 2, client: client);
+      await tester.ensureVisible(find.byTooltip('Votes and comments'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Votes and comments'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.bySemanticsLabel('Rated 6.4 out of 10 by 1,586 listeners'), findsOneWidget);
+      expect(find.text('Comments (22)'), findsOneWidget);
+      final list = find.byType(Scrollable).last;
+      await tester.scrollUntilVisible(find.text('Comment number 21'), 400, scrollable: list, maxScrolls: 200);
+      expect(asked, ['most_popular 0', 'most_popular 20']);
+
+      await tester.scrollUntilVisible(find.text('Newest'), -400, scrollable: list, maxScrolls: 200);
+      await tester.ensureVisible(find.text('Newest'));
+      await tester.pump();
+      await tester.tap(find.text('Newest'));
+      await tester.pump();
+      expect(asked.last, 'newest 0');
+      await tester.scrollUntilVisible(find.text('Lyrics'), -400, scrollable: list, maxScrolls: 200);
+      await tester.ensureVisible(find.text('Lyrics'));
+      await tester.pump();
+      await tester.tap(find.text('Lyrics'));
+      await tester.pump();
+      expect(find.text('La la la'), findsOneWidget);
+    });
+  }
 
   for (final size in const [Size(320, 568), Size(914, 411), Size(1280, 800)]) {
     testWidgets('the sign-in form fits $size with a keyboard and large text', (tester) async {

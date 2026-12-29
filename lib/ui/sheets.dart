@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:bit_perfect/bit_perfect.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../account.dart';
 import '../brand.dart';
+import '../comments.dart';
 import '../main.dart';
 import '../models.dart';
 import '../player.dart';
@@ -193,16 +195,19 @@ void showQueue(BuildContext context) {
   );
 }
 
-// Lyrics and artist
+// Song: votes, lyrics, comments and artist
 
-void showDetails(BuildContext context, Song song) =>
-    showSheet<void>(context, initial: 0.88, (scroll) => _Details(song: song, scroll: scroll));
+enum SongTab { lyrics, comments, artist }
+
+void showDetails(BuildContext context, Song song, {SongTab tab = SongTab.lyrics}) =>
+    showSheet<void>(context, initial: 0.9, (scroll) => _Details(song: song, scroll: scroll, tab: tab));
 
 class _Details extends StatefulWidget {
-  const _Details({required this.song, required this.scroll});
+  const _Details({required this.song, required this.scroll, required this.tab});
 
   final Song song;
   final ScrollController scroll;
+  final SongTab tab;
 
   @override
   State<_Details> createState() => _DetailsState();
@@ -210,6 +215,7 @@ class _Details extends StatefulWidget {
 
 class _DetailsState extends State<_Details> {
   Future<SongDetails>? _future;
+  late SongTab _tab = widget.tab;
 
   @override
   void didChangeDependencies() {
@@ -218,123 +224,453 @@ class _DetailsState extends State<_Details> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _future,
+    builder: (context, snap) {
+      final d = snap.data;
+      return CustomScrollView(
+        controller: widget.scroll,
+        slivers: [
+          SliverToBoxAdapter(child: _header(context, d)),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            sliver: _tab == SongTab.comments
+                ? _Comments(songId: widget.song.songId)
+                : SliverToBoxAdapter(child: _text(context, snap)),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(24, 28, 24, 32 + MediaQuery.paddingOf(context).bottom),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: paper),
+                  onPressed: () => _openUrl('${Brand.songUrl}${widget.song.songId}'),
+                  icon: const UIcon('external', size: 20),
+                  label: const Text('Open on radioparadise.com'),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget _header(BuildContext context, SongDetails? d) {
     final t = Theme.of(context).textTheme;
     final song = widget.song;
-    return FutureBuilder(
-      future: _future,
-      builder: (context, snap) {
-        final d = snap.data;
-        return ListView(
-          controller: widget.scroll,
-          padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom),
-          children: [
-            SheetTitle(
-              song.title,
-              trailing: UIconButton(
-                'share',
-                label: 'Share or open in another app',
-                onTap: () => showShare(context, song),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SheetTitle(
+          song.title,
+          trailing: UIconButton(
+            'share',
+            label: 'Share or open in another app',
+            onTap: () => showShare(context, song),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: NetImage(song.cover, width: 88, height: 88, cacheWidth: 264),
               ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(song.artist, style: t.bodyLarge),
+                    if (song.albumLine.isNotEmpty) Text(song.albumLine, style: t.bodyMedium),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (d != null && d.distribution.length == 10 && d.votes > 0)
+          Padding(padding: const EdgeInsets.fromLTRB(24, 24, 24, 0), child: _Votes(d)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
+          child: Wrap(
+            children: [
+              for (final tab in SongTab.values)
+                _Choice(
+                  switch (tab) {
+                    SongTab.lyrics => 'Lyrics',
+                    SongTab.comments =>
+                      d == null || d.comments == 0 ? 'Comments' : 'Comments (${_thousands(d.comments)})',
+                    SongTab.artist => 'Artist',
+                  },
+                  selected: tab == _tab,
+                  onTap: () => setState(() => _tab = tab),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _text(BuildContext context, AsyncSnapshot<SongDetails> snap) {
+    final t = Theme.of(context).textTheme;
+    final d = snap.data;
+    final lyrics = _tab == SongTab.lyrics;
+    if (snap.hasError) {
+      return Text(
+        "Couldn't load the ${lyrics ? 'lyrics' : 'artist'}. Close this and try again.",
+        style: t.bodyLarge,
+      );
+    }
+    if (d == null) return const _Loading();
+    if (lyrics) {
+      return Text(
+        d.lyrics.isEmpty ? 'No lyrics for this one.' : d.lyrics,
+        style: d.lyrics.isEmpty ? t.bodyMedium : t.bodyLarge?.copyWith(fontSize: 19, height: 1.55),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (d.artistImage.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: AspectRatio(aspectRatio: 16 / 10, child: NetImage(d.artistImage, cacheWidth: 900)),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(song.artist, style: t.bodyLarge),
-                  if (song.albumLine.isNotEmpty) Text(song.albumLine, style: t.bodyMedium),
-                  const SizedBox(height: 28),
-                  if (snap.hasError)
-                    Text("Couldn't load the lyrics. Close this and try again.", style: t.bodyLarge)
-                  else if (d == null)
-                    const Center(
-                      child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()),
-                    )
-                  else ...[
-                    Text(
-                      d.lyrics.isEmpty ? 'No lyrics for this one.' : d.lyrics,
-                      style: d.lyrics.isEmpty
-                          ? t.bodyMedium
-                          : t.bodyLarge?.copyWith(fontSize: 19, height: 1.55),
-                    ),
-                    if (d.distribution.length == 10 && d.votes > 0) ...[
-                      const SizedBox(height: 40),
-                      Text('Rated ${d.rating} by ${_thousands(d.votes)} listeners', style: t.titleLarge),
-                      const SizedBox(height: 16),
-                      _Histogram(d.distribution),
-                    ],
-                    if (d.bio.isNotEmpty) ...[
-                      const SizedBox(height: 40),
-                      Text('About ${song.artist}', style: t.titleLarge),
-                      const SizedBox(height: 12),
-                      if (d.artistImage.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 16),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: AspectRatio(
-                              aspectRatio: 16 / 10,
-                              child: NetImage(d.artistImage, cacheWidth: 900),
+          ),
+        Text(
+          d.bio.isEmpty ? 'Nothing about ${widget.song.artist} yet.' : d.bio,
+          style: d.bio.isEmpty ? t.bodyMedium : t.bodyLarge?.copyWith(fontSize: 16),
+        ),
+      ],
+    );
+  }
+}
+
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) => const Center(
+    child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()),
+  );
+}
+
+/// One of a few options next to each other.
+class _Choice extends StatelessWidget {
+  const _Choice(this.label, {required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(24),
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(color: selected ? hairline : null, borderRadius: BorderRadius.circular(24)),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(color: selected ? paper : muted),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The average, the number of votes, and how they spread from 1 to 10.
+class _Votes extends StatelessWidget {
+  const _Votes(this.details);
+
+  final SongDetails details;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final votes = details.distribution;
+    final max = votes.reduce((a, b) => a > b ? a : b).clamp(1, 1 << 30);
+    return Semantics(
+      label: 'Rated ${details.rating} out of 10 by ${_thousands(details.votes)} listeners',
+      excludeSemantics: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 0; i < votes.length; i++)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Column(
+                        children: [
+                          Container(
+                            height: 4 + 56 * votes[i] / max,
+                            decoration: BoxDecoration(
+                              color: votes[i] == max ? paper : paper.withValues(alpha: 0.3),
+                              borderRadius: BorderRadius.circular(4),
                             ),
                           ),
-                        ),
-                      Text(d.bio, style: t.bodyLarge?.copyWith(fontSize: 16)),
-                    ],
-                  ],
-                  const SizedBox(height: 28),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: paper),
-                    onPressed: () => _openUrl('${Brand.songUrl}${song.songId}'),
-                    icon: const UIcon('external', size: 20),
-                    label: const Text('Open on radioparadise.com'),
+                          const SizedBox(height: 6),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('${i + 1}', style: t.labelMedium),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ],
-              ),
+              ],
             ),
-          ],
-        );
+          ),
+          const SizedBox(width: 20),
+          ConstrainedBox(
+            // Large text wraps before it takes the room of the bars.
+            constraints: const BoxConstraints(maxWidth: 130),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(details.rating, style: t.headlineSmall),
+                Text('${_thousands(details.votes)} votes', style: t.labelMedium),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Comments extends StatefulWidget {
+  const _Comments({required this.songId});
+
+  final String songId;
+
+  @override
+  State<_Comments> createState() => _CommentsState();
+}
+
+class _CommentsState extends State<_Comments> {
+  final _items = <Comment>[];
+  CommentOrder _order = CommentOrder.popular;
+
+  /// Where the next page starts, null at the end.
+  int? _next = 0;
+  bool _busy = false;
+  bool _failed = false;
+
+  /// Counts the orders picked, so a late answer to an earlier one is ignored.
+  int _pick = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_items.isEmpty) _more();
+  }
+
+  Future<void> _more() async {
+    final offset = _next;
+    if (_busy || offset == null) return;
+    _busy = true;
+    final pick = _pick;
+    CommentPage? page;
+    try {
+      page = await Scope.of(context).api.comments(widget.songId, order: _order, offset: offset);
+    } catch (_) {
+      // Shown below, with a way to try again.
+    }
+    if (!mounted || pick != _pick) return;
+    setState(() {
+      _busy = false;
+      _failed = page == null;
+      if (page == null) return;
+      // New comments can shift the pages, so the same one may come twice.
+      final known = {for (final c in _items) c.id};
+      _items.addAll(page.comments.where((c) => !known.contains(c.id)));
+      _next = page.nextOffset;
+    });
+  }
+
+  void _sort(CommentOrder order) {
+    if (order == _order) return;
+    setState(() {
+      _order = order;
+      _pick++;
+      _items.clear();
+      _next = 0;
+      _busy = false;
+      _failed = false;
+    });
+    _more();
+  }
+
+  void _retry() {
+    setState(() => _failed = false);
+    _more();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    if (_items.isEmpty && _next == null) {
+      return SliverToBoxAdapter(child: Text('No comments on this one yet.', style: t.bodyMedium));
+    }
+    return SliverList.builder(
+      itemCount: _items.length + 2,
+      itemBuilder: (context, i) {
+        if (i == 0) {
+          return Transform.translate(
+            // Lines up with the tabs above.
+            offset: const Offset(-8, 0),
+            child: Wrap(
+              children: [
+                for (final o in CommentOrder.values)
+                  _Choice(o.label, selected: o == _order, onTap: () => _sort(o)),
+              ],
+            ),
+          );
+        }
+        if (i <= _items.length) return _CommentView(_items[i - 1], first: i == 1);
+        if (_next == null) return const SizedBox.shrink();
+        if (_failed) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("Couldn't load the comments.", style: t.bodyLarge),
+                const SizedBox(height: 12),
+                FilledButton(onPressed: _retry, child: const Text('Try again')),
+              ],
+            ),
+          );
+        }
+        // Built only when scrolled near, which is the time to load more.
+        _more();
+        return const _Loading();
       },
     );
   }
 }
 
-class _Histogram extends StatelessWidget {
-  const _Histogram(this.votes);
+class _CommentView extends StatelessWidget {
+  const _CommentView(this.comment, {required this.first});
 
-  final List<int> votes;
+  final Comment comment;
+  final bool first;
 
   @override
   Widget build(BuildContext context) {
-    final max = votes.reduce((a, b) => a > b ? a : b).clamp(1, 1 << 30);
-    return Semantics(
-      label: 'Votes from 1 to 10',
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+    final t = Theme.of(context).textTheme;
+    final body = t.bodyLarge?.copyWith(fontSize: 16);
+    final c = comment;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      decoration: first
+          ? null
+          : BoxDecoration(
+              border: Border(top: BorderSide(color: hairline)),
+            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < votes.length; i++)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: Column(
-                  children: [
-                    Container(
-                      height: 4 + 68 * votes[i] / max,
-                      decoration: BoxDecoration(
-                        color: votes[i] == max ? paper : paper.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text('${i + 1}', style: Theme.of(context).textTheme.labelMedium),
-                  ],
+          Row(
+            children: [
+              ExcludeSemantics(
+                child: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: hairline,
+                  child: Text(
+                    c.author.isEmpty ? '?' : c.author.characters.first.toUpperCase(),
+                    textScaler: TextScaler.noScaling,
+                    style: t.titleMedium,
+                  ),
                 ),
               ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: c.author,
+                    style: t.titleMedium,
+                    children: [TextSpan(text: '   ${c.age}', style: t.labelMedium)],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          for (final b in c.body)
+            Padding(
+              padding: EdgeInsets.only(top: 12, left: 12.0 * (b.depth - 1).clamp(0, 3)),
+              child: b.depth == 0
+                  ? Text.rich(_spans(b, body))
+                  : Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: paper.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text.rich(_spans(b, t.bodyMedium)),
+                    ),
             ),
+          const SizedBox(height: 14),
+          Semantics(
+            label: '${c.up} up, ${c.down} down',
+            excludeSemantics: true,
+            child: Row(
+              children: [
+                UIcon('thumbs_up', size: 16, color: muted),
+                const SizedBox(width: 6),
+                Text('${c.up}', style: t.labelMedium),
+                const SizedBox(width: 18),
+                UIcon('thumbs_down', size: 16, color: muted),
+                const SizedBox(width: 6),
+                Text('${c.down}', style: t.labelMedium),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
+
+  static TextSpan _spans(CommentBlock b, TextStyle? style) => TextSpan(
+    style: style,
+    children: [
+      for (final r in b.runs)
+        if (r.emoji.isNotEmpty)
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Image(
+              image: CachedNetworkImageProvider(r.emoji),
+              semanticLabel: r.text,
+              errorBuilder: (_, _, _) => Text(':${r.text}:', style: style),
+            ),
+          )
+        else
+          TextSpan(
+            text: r.text,
+            style: TextStyle(
+              fontWeight: r.bold ? FontWeight.w600 : null,
+              fontStyle: r.italic ? FontStyle.italic : null,
+            ),
+          ),
+    ],
+  );
 }
 
 // Sleep timer
