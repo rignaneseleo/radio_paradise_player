@@ -2,35 +2,58 @@
 
 [![CI](https://github.com/rignaneseleo/radio_paradise_player/actions/workflows/ci.yml/badge.svg)](https://github.com/rignaneseleo/radio_paradise_player/actions/workflows/ci.yml)
 
-A modern Android player for [Radio Paradise](https://radioparadise.com), with lossless sound and bit-perfect
-USB output.
+Radio Paradise on Android, with lossless sound, instant skipping and a screen that takes its colours from the
+station's photos.
 
-> **Unofficial.** Not made, endorsed or supported by Radio Paradise. The station is commercial-free and
-> listener-supported: if you like it, [please donate to them](https://radioparadise.com/donate).
+> [!IMPORTANT]
+> **This is an unofficial app.** It is an independent fan project, not made, endorsed or supported by
+> [Radio Paradise](https://radioparadise.com). The station is commercial-free and paid for by its listeners: if
+> you enjoy it, [please donate to them](https://radioparadise.com/donate). They also have
+> [their own apps](https://radioparadise.com).
 
 <p>
-  <img src="docs/images/player.png" width="240" alt="The player">
-  <img src="docs/images/quality.png" width="240" alt="Sound quality settings">
+  <img src="docs/images/player.png" width="240" alt="The player: a photo in a frame on a blurred copy of itself">
+  <img src="docs/images/channels.png" width="240" alt="The channel list">
+  <img src="docs/images/quality.png" width="240" alt="The menu with sound quality settings">
 </p>
 
-<img src="docs/images/tablet.png" width="640" alt="On a tablet, with the queue in view">
+<img src="docs/images/tablet.png" width="736" alt="On a tablet, with the coming songs in view">
 
-## Features
+## What it does
 
-- Every Radio Paradise channel, joined live, with skip, previous and the list of songs coming up
-- Fast skipping: the first seconds of the next songs are already there
+**Sound**
+
 - Lossless FLAC by default, or 320k, 128k and 64k AAC to save data
-- Bit-perfect output to USB DACs (Android 14+)
-- Lyrics, artist info, votes and listener comments, and the station's photo slideshow
-- Background play, lock screen and headset controls, and Android Auto browsing
-- Sleep timer, by minutes or at the end of the song
-- Reconnects and keeps your place after a network drop
-- Layouts for phones, tablets and foldables, including half-open ones
-- Liked songs, on the phone or in your Radio Paradise account. No ads or analytics
-- Share a song, or open it in Spotify, TIDAL, Qobuz, Apple Music or any other installed app that takes
-  Android's standard music search
+- Bit-perfect output to USB DACs on Android 14 and later: the station's samples, untouched
+- No gaps between songs
 
-Not included: rating songs from 1 to 10, writing or voting on comments, offline downloads, Chromecast, Radio 2050 episodes.
+**Listening**
+
+- Every Radio Paradise channel, joined live
+- Skip and go back, and see the songs coming up
+- Skips start fast, because the first seconds of the next three songs are already loaded
+- Picks up where you were after the network drops
+- Sleep timer, by minutes or at the end of the song
+- Plays in the background, with lock screen and headset controls
+
+**Every song**
+
+- Lyrics, artist info, and the station's photo slideshow
+- How listeners voted, from 1 to 10, and what they wrote about the song
+- Likes, kept on the phone or saved to your Radio Paradise account
+- Share a song, or open it in Spotify, TIDAL, Qobuz, Apple Music or any installed app that takes Android's
+  standard music search
+
+**Every screen**
+
+- One calm look, where the only colour is the photo on show
+- Layouts for phones, tablets and foldables, also half open like a laptop or a book
+- Works with text at double size
+
+No ads and no analytics. See [Privacy](#privacy) for what is sent where.
+
+**Not included:** rating songs from 1 to 10, writing or voting on comments, offline downloads, Chromecast, and
+Radio 2050 episodes (its live stream works). Android Auto browsing is built in but has not been tested in a car.
 
 ## Install
 
@@ -96,5 +119,5 @@ Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
   redistributed, so `tool/fetch_icons.dart` downloads them instead of keeping them here.
 - **Fonts:** Figtree, SIL Open Font License, in `assets/licences`.
 - **Music, covers, photos and song info** belong to Radio Paradise and their owners. They are loaded while the
-  app runs and are not part of this repository. "Radio Paradise" is the station's name, used here only to say
+  app runs. The only ones in this repository are those visible in the screenshots. "Radio Paradise" is the station's name, used here only to say
   what the app plays.
