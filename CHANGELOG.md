@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.1
+
+- A link to the privacy policy in the menu
+
 ## 1.6.0
 
 - New channel list: one wide picture per channel, with what it plays and how many are listening

@@ -57,6 +57,7 @@ The app is not aimed at children and does not knowingly collect data about them.
 
 ## Changes and contact
 
-Changes to this policy are published on this page, with a new date. For questions, open an
+Changes to this policy are published on this page, with a new date. For questions, write to
+[rpplayer@leorigna.com](mailto:rpplayer@leorigna.com) or open an
 [issue](https://github.com/rignaneseleo/radio_paradise_player/issues). Issues are public, so leave out anything
 private.

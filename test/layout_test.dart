@@ -11,6 +11,7 @@ import 'package:http/testing.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:radio_paradise_player/account.dart';
 import 'package:radio_paradise_player/api.dart';
+import 'package:radio_paradise_player/brand.dart';
 import 'package:radio_paradise_player/main.dart';
 import 'package:radio_paradise_player/models.dart';
 import 'package:radio_paradise_player/player.dart';
@@ -160,6 +161,31 @@ void main() {
       });
     }
   }
+
+  testWidgets('the menu links to the privacy policy, also on small screens with large text', (tester) async {
+    await show(tester, const Size(320, 568), textScale: 2);
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.scrollUntilVisible(
+      find.text('Privacy policy'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    final opened = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/url_launcher'),
+      (call) async {
+        opened.add(call);
+        return true;
+      },
+    );
+    await tester.ensureVisible(find.text('Privacy policy'));
+    await tester.pump();
+    await tester.tap(find.text('Privacy policy'));
+    await tester.pump();
+    expect(opened.single.arguments['url'], Brand.privacyUrl);
+  });
 
   testWidgets('sheets stay readable on wide screens', (tester) async {
     await show(tester, const Size(1280, 800));

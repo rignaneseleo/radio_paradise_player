@@ -966,9 +966,17 @@ void showMenuSheet(BuildContext context) {
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: TextButton(
-                onPressed: () => showLicensePage(context: context, applicationName: Brand.name),
-                child: const Text('Open source licences'),
+              child: Wrap(
+                children: [
+                  TextButton(
+                    onPressed: () => _openUrl(Brand.privacyUrl),
+                    child: const Text('Privacy policy'),
+                  ),
+                  TextButton(
+                    onPressed: () => showLicensePage(context: context, applicationName: Brand.name),
+                    child: const Text('Open source licences'),
+                  ),
+                ],
               ),
             ),
           ),
