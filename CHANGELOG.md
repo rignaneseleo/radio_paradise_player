@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.3
+
+- Removed the donation link from the menu, which Google Play does not allow. Please still
+  [support the station](https://radioparadise.com/donate)
+
 ## 1.6.2
 
 - Removed the link to make a station account from the sign-in page

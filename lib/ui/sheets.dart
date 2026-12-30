@@ -926,12 +926,6 @@ void showMenuSheet(BuildContext context) {
             selected: store.showPhotos,
             onTap: () => store.showPhotos = !store.showPhotos,
           ),
-          _Option(
-            'Donate to Radio Paradise',
-            icon: 'external',
-            detail: 'The station runs on listener donations',
-            onTap: () => _openUrl(Brand.donateUrl),
-          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
             child: Text('Sound quality', style: Theme.of(context).textTheme.titleLarge),
