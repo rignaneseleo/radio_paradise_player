@@ -29,7 +29,7 @@ station's photos.
 
 **Listening**
 
-- Every Radio Paradise channel, joined live
+- Every Radio Paradise channel, joined live, with how many people are listening
 - Skip and go back, and see the songs coming up
 - Skips start fast, because the first seconds of the next three songs are already loaded
 - Picks up where you were after the network drops
@@ -102,6 +102,8 @@ Signing in to a Radio Paradise account is optional. Your password goes to the st
 session the station gives back is stored encrypted. While you are signed in, each like is saved in your account
 as a rating of 8 out of 10, because the station has no separate way to save songs. It never lowers a rating of
 7 or more that you gave before.
+
+Full text: [privacy policy](docs/privacy-policy.md).
 
 "Open in" hands the song's title, artist and album to the app you pick, and nothing before you do.
 

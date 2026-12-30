@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:radio_paradise_player/models.dart';
+import 'package:radio_paradise_player/ui/artwork.dart';
 
 Map<String, dynamic> fixture(String name) =>
     (jsonDecode(File('test/fixtures/$name.json').readAsStringSync()) as Map).cast<String, dynamic>();
@@ -52,5 +53,25 @@ void main() {
     expect(main.liveUrl(Quality.flac), 'https://stream.radioparadise.com/flac');
     expect(main.liveUrl(Quality.high), 'https://stream.radioparadise.com/aac-320');
     expect(rock.liveUrl(Quality.standard), 'https://stream.radioparadise.com/rock-128');
+  });
+
+  test('a channel keeps its wide picture when saved', () {
+    final c = Channel.fromJson(const {
+      'chan': '0',
+      'title': 'The Main Mix',
+      'banner_url': 'https://x.test/b.jpg',
+    });
+    expect(Channel.fromJson(c.toJson()).banner, 'https://x.test/b.jpg');
+    expect(c.about, isNotEmpty);
+    expect(Channel.fromJson(const {'chan': '777'}).about, isEmpty);
+  });
+
+  test('a banner is shaded with a dark version of its left side', () {
+    // Two rows: bright blue on the left, white on the right.
+    const row = [60, 120, 255, 255, 255, 255, 255, 255];
+    final shade = shadeOf([...row, ...row], 2);
+    expect(shade.b, greaterThan(shade.r));
+    expect(shade.computeLuminance(), lessThan(0.05));
+    expect(shadeOf(const [], 2), blankColor);
   });
 }

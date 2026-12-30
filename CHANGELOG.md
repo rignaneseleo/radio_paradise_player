@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.0
+
+- New channel list: one wide picture per channel, with what it plays and how many are listening
+- The name under the launcher icon is now "Radio Paradise+"
+
 ## 1.5.0
 
 - New look: the photo in a frame, on a blurred copy of itself, so the colour follows the pictures

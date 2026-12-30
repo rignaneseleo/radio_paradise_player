@@ -148,6 +148,19 @@ void main() {
     expect(art(tester).bottom, greaterThan(457));
   });
 
+  for (final MapEntry(key: name, value: size) in screens.entries) {
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('channel list fits: $name, text x$scale', (tester) async {
+        await show(tester, size, textScale: scale);
+        await tester.tap(find.text('The Main Mix'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('MAIN MIX'), findsOneWidget);
+        expect(find.text('On now'), findsOneWidget);
+      });
+    }
+  }
+
   testWidgets('sheets stay readable on wide screens', (tester) async {
     await show(tester, const Size(1280, 800));
     await tester.tap(find.byTooltip('Menu'));

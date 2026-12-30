@@ -7,6 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import 'theme.dart';
 
+/// Where a picture is still loading.
+const blankColor = Color(0xFF232128);
+
 class NetImage extends StatelessWidget {
   const NetImage(this.url, {super.key, this.width, this.height, this.cacheWidth, this.transparent = false});
 
@@ -23,7 +26,7 @@ class NetImage extends StatelessWidget {
     final blank = SizedBox(
       width: width,
       height: height,
-      child: transparent ? null : const ColoredBox(color: Color(0xFF232128)),
+      child: transparent ? null : const ColoredBox(color: blankColor),
     );
     if (url.isEmpty) return blank;
     return CachedNetworkImage(
@@ -343,4 +346,91 @@ class SongTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A channel's wide picture, darkened on the left with its own colour so white text is readable on it.
+class ShadedBanner extends StatefulWidget {
+  const ShadedBanner(this.url, {super.key});
+
+  final String url;
+
+  @override
+  State<ShadedBanner> createState() => _ShadedBannerState();
+}
+
+class _ShadedBannerState extends State<ShadedBanner> {
+  static final _shades = <String, Color>{};
+  ImageStream? _stream;
+  late final _listener = ImageStreamListener((info, _) => _measure(info), onError: (_, _) {});
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_stream == null) _load();
+  }
+
+  @override
+  void didUpdateWidget(ShadedBanner old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) _load();
+  }
+
+  void _load() {
+    _stream?.removeListener(_listener);
+    if (widget.url.isEmpty || _shades.containsKey(widget.url)) return;
+    _stream = ResizeImage(
+      CachedNetworkImageProvider(widget.url),
+      width: 16,
+    ).resolve(createLocalImageConfiguration(context))..addListener(_listener);
+  }
+
+  Future<void> _measure(ImageInfo info) async {
+    final url = widget.url;
+    final width = info.image.width;
+    final data = await info.image.toByteData();
+    info.dispose();
+    if (data == null) return;
+    _shades[url] = shadeOf(data.buffer.asUint8List(), width);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shade = _shades[widget.url] ?? blankColor;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        NetImage(widget.url),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [shade, shade.withValues(alpha: 0.86), shade.withValues(alpha: 0)],
+              stops: const [0, 0.4, 0.85],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The average colour of the left half of an RGBA image, made dark.
+Color shadeOf(List<int> rgba, int width) {
+  var r = 0, g = 0, b = 0, n = 0;
+  for (var i = 0; i + 3 < rgba.length; i += 4) {
+    if ((i ~/ 4) % width >= width / 2) continue;
+    r += rgba[i];
+    g += rgba[i + 1];
+    b += rgba[i + 2];
+    n++;
+  }
+  if (n == 0) return blankColor;
+  final hsl = HSLColor.fromColor(Color.fromARGB(255, r ~/ n, g ~/ n, b ~/ n));
+  return hsl.withLightness(0.15).withSaturation(hsl.saturation.clamp(0, 0.55)).toColor();
 }

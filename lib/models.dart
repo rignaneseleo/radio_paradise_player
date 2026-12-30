@@ -18,6 +18,7 @@ class Channel {
     required this.title,
     required this.streamName,
     this.image = '',
+    this.banner = '',
     this.listeners = 0,
     this.streamUrl = '',
   });
@@ -26,6 +27,9 @@ class Channel {
   final String title;
   final String streamName;
   final String image;
+
+  /// A wide version of [image].
+  final String banner;
   final int listeners;
 
   /// Set only for channels that are a plain live stream.
@@ -36,6 +40,7 @@ class Channel {
     title: _str(j['title']),
     streamName: _str(j['stream_name']),
     image: _absolute(_img, _str(j['image'])),
+    banner: _absolute(_img, _str(j['banner_url'])),
     listeners: _int(j['current_listeners']),
     streamUrl: _str((j['stream'] as Map?)?['stream_url']),
   );
@@ -45,8 +50,24 @@ class Channel {
     'title': title,
     'stream_name': streamName,
     'image': image,
+    'banner_url': banner,
     'current_listeners': listeners,
     'stream': {'stream_url': streamUrl},
+  };
+
+  /// What it plays, in a few words. The station does not send this, so a channel it adds later has none.
+  String get about => switch (id) {
+    '0' => 'Rock, electronica, world and more',
+    '1' => 'Quieter songs, gentler pace',
+    '2' => 'Rock, from the classics to now',
+    '3' => 'Music from all over the world',
+    '5' => 'Jazz, grooves and experiments',
+    '9' => 'Late-night electronic and R&B',
+    '13' => 'Soul, funk and smooth grooves',
+    '42' => 'Ambient space music',
+    '945' => 'Country, bluegrass and roots',
+    '2050' => 'Episodes, streamed live',
+    _ => '',
   };
 
   /// The live stream for this channel, used when it has no skippable playlist.

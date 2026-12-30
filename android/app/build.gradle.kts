@@ -47,6 +47,12 @@ android {
         }
     }
 
+    // Flutter is only built for 64-bit, but some plugins bring 32-bit libraries. With those in the bundle, Google Play
+    // would offer the app to 32-bit phones, where it can't start.
+    packaging {
+        jniLibs.excludes += setOf("lib/armeabi-v7a/**", "lib/x86/**")
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName(if (keyProperties.isNotEmpty()) "release" else "debug")

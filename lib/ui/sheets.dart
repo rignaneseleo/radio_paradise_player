@@ -29,7 +29,7 @@ void showChannels(BuildContext context) {
         controller: scroll,
         slivers: [
           const SliverToBoxAdapter(child: SheetTitle('Channels')),
-          _ChannelGrid(state: s, onPick: () => Navigator.pop(context)),
+          _ChannelList(state: s, onPick: () => Navigator.pop(context)),
         ],
       ),
     ),
@@ -80,66 +80,151 @@ class ChannelPicker extends StatelessWidget {
               ),
             )
           else
-            _ChannelGrid(state: state),
+            _ChannelList(state: state),
         ],
       ),
     );
   }
 }
 
-class _ChannelGrid extends StatelessWidget {
-  const _ChannelGrid({required this.state, this.onPick});
+class _ChannelList extends StatelessWidget {
+  const _ChannelList({required this.state, this.onPick});
 
   final RadioState state;
   final VoidCallback? onPick;
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
     final radio = Scope.of(context).radio;
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final text = MediaQuery.textScalerOf(context);
+    final large = _ChannelCard.large(context);
     return SliverPadding(
       padding: EdgeInsets.fromLTRB(edge, 4, edge, 24 + MediaQuery.paddingOf(context).bottom),
       sliver: SliverGrid.builder(
+        // One column on phones and in sheets, more on wide screens.
         gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 220,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: 16,
-          mainAxisExtent: 160 + 56 * scale,
+          maxCrossAxisExtent: 560,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          mainAxisExtent: 44 + text.scale(large ? 74 : 52),
         ),
         itemCount: state.channels.length,
         itemBuilder: (context, i) {
           final c = state.channels[i];
-          final current = c.id == state.channel?.id;
-          return InkWell(
-            borderRadius: BorderRadius.circular(corner),
+          return _ChannelCard(
+            channel: c,
+            current: c.id == state.channel?.id,
             onTap: () {
               radio.selectChannel(c);
               onPick?.call();
             },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(corner),
-                    child: SizedBox.expand(child: NetImage(c.image, cacheWidth: 512)),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.titleMedium),
-                ),
-                Text(
-                  current ? 'On now' : '${_thousands(c.listeners)} listening',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: current ? t.labelMedium?.copyWith(color: paper) : t.labelMedium,
-                ),
-              ],
-            ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _ChannelCard extends StatelessWidget {
+  const _ChannelCard({required this.channel, required this.current, required this.onTap});
+
+  final Channel channel;
+  final bool current;
+  final VoidCallback onTap;
+
+  /// With large text, the listeners go below, so the name keeps the full width.
+  static bool large(BuildContext context) => MediaQuery.textScalerOf(context).scale(1) > 1.4;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final large = _ChannelCard.large(context);
+    final radius = BorderRadius.circular(corner);
+    return Semantics(
+      button: true,
+      selected: current,
+      child: Material(
+        color: blankColor,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: current ? const BorderSide(color: paper, width: 2) : BorderSide.none,
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ShadedBanner(channel.banner.isEmpty ? channel.image : channel.banner),
+            InkWell(
+              onTap: onTap,
+              customBorder: RoundedRectangleBorder(borderRadius: radius),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              channel.title.replaceFirst(RegExp('^The '), '').toUpperCase(),
+                              semanticsLabel: channel.title,
+                              style: t.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (!large) ...[const SizedBox(width: 12), _Listeners(channel.listeners)],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      current ? 'On now' : channel.about,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.bodyMedium?.copyWith(color: paper),
+                    ),
+                    if (large) ...[const Spacer(), _Listeners(channel.listeners)],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Listeners extends StatelessWidget {
+  const _Listeners(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _thousands(count);
+    return DecoratedBox(
+      decoration: BoxDecoration(color: ink.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(99)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 10, 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const UIcon('user_fill', size: 14, color: Color(0xFFFF4B4B)),
+            const SizedBox(width: 5),
+            Text(
+              text,
+              semanticsLabel: '$text listening',
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: paper, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Player for Radio Paradise</string>
     <!-- Under the launcher icon, where the full name would be cut off. -->
-    <string name="app_name_short">RP Player</string>
+    <string name="app_name_short">Radio Paradise+</string>
 </resources>

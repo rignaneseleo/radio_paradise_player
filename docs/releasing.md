@@ -35,3 +35,11 @@ To sign releases on GitHub, add these repository secrets under Settings > Secret
 
 The Release workflow runs the checks, builds a signed APK and creates a GitHub release with it. It stops if a
 secret is missing or the tag does not match `pubspec.yaml`.
+
+## Google Play
+
+Play takes an app bundle instead of an APK, signed with the same key:
+
+```sh
+flutter build appbundle --release --target-platform android-arm64,android-x64
+```

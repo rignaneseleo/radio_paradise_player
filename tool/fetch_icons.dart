@@ -36,6 +36,7 @@ const icons = {
   'thumbs_up': ('ThumbsUp', false),
   'trash': ('Trash01', false),
   'user': ('User01', false),
+  'user_fill': ('User01', true),
 };
 
 Future<void> main() async {
