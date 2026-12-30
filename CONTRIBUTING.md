@@ -27,3 +27,4 @@ flutter test
 - Do not add code, artwork or keys from the official Radio Paradise apps, or real lyrics and artist texts in
   test data.
 - Do not add anything that loads the station's servers harder than normal listening.
+- By contributing, you agree that your work is released under the [GPL-3.0](LICENSE).

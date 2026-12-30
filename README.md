@@ -121,3 +121,8 @@ Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Music, covers, photos and song info** belong to Radio Paradise and their owners. They are loaded while the
   app runs. The only ones in this repository are those visible in the screenshots. "Radio Paradise" is the station's name, used here only to say
   what the app plays.
+
+## Licence
+
+[GPL-3.0](LICENSE). You can use, change and share this app, as long as you share the source of your version under
+the same licence. It covers the code here, not the third-party parts above.
