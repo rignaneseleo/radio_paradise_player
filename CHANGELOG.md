@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.6.2
+
+- Removed the link to make a station account from the sign-in page
+
 ## 1.6.1
 
 - A link to the privacy policy in the menu

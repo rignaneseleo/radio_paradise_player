@@ -1240,12 +1240,6 @@ class _AccountSheetState extends State<_AccountSheet> {
                           'Your password goes only to radioparadise.com and is not kept on this phone.',
                           style: t.bodyMedium,
                         ),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: paper),
-                          onPressed: () => _openUrl(Brand.registerUrl),
-                          icon: const UIcon('external', size: 20),
-                          label: const Text('Create an account on radioparadise.com'),
-                        ),
                       ],
                     ),
                   ),
