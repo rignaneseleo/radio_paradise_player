@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:bit_perfect/bit_perfect.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
+import 'package:network_cost/network_cost.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../account.dart';
@@ -887,6 +888,19 @@ String bitPerfectDetail(AudioOutput o, {required bool on}) {
   return 'Sends lossless to a USB DAC untouched. The volume buttons may stop working, so turn your DAC or amp down first';
 }
 
+/// What Auto plays, and on what connection.
+String autoDetail(NetworkCost n) {
+  final q = qualityFor(null, n);
+  final where = n.restricted
+      ? 'Data Saver is on'
+      : n.roaming
+      ? 'roaming'
+      : n.metered
+      ? 'on mobile data or a hotspot'
+      : 'on Wi-Fi';
+  return '${q.format} now, $where. Lower on mobile data, lowest when roaming. Never lossless';
+}
+
 void showMenuSheet(BuildContext context) {
   final scope = Scope.of(context);
   final Scope(:store, :account) = scope;
@@ -895,7 +909,7 @@ void showMenuSheet(BuildContext context) {
     context,
     initial: 0.8,
     (scroll) => ListenableBuilder(
-      listenable: Listenable.merge([store, account]),
+      listenable: Listenable.merge([store, account, scope.radio.network]),
       builder: (context, _) => ListView(
         controller: scroll,
         padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
@@ -922,13 +936,31 @@ void showMenuSheet(BuildContext context) {
           _Option(
             'Show photos',
             icon: 'photo',
-            detail: store.showPhotos ? 'Photo slideshow while playing' : 'Album cover only',
+            detail: !store.showPhotos
+                ? 'Album cover only'
+                : scope.radio.savesData
+                ? 'Paused to save data'
+                : 'Photo slideshow while playing',
             selected: store.showPhotos,
             onTap: () => store.showPhotos = !store.showPhotos,
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
             child: Text('Sound quality', style: Theme.of(context).textTheme.titleLarge),
+          ),
+          if (scope.radio.network.value.restricted)
+            _Option(
+              'Data Saver is on',
+              detail:
+                  'Your phone asks apps to use less data, so music plays at ${Quality.saver.format} and photos are '
+                  'off. Tap to give this app unrestricted data',
+              onTap: scope.radio.openDataSettings,
+            ),
+          _Option(
+            'Auto',
+            detail: autoDetail(scope.radio.network.value),
+            selected: store.quality == null,
+            onTap: () => scope.radio.setQuality(null),
           ),
           for (final q in Quality.values)
             _Option(
@@ -948,6 +980,18 @@ void showMenuSheet(BuildContext context) {
                 onTap: output.supported ? () => scope.radio.setBitPerfect(!on) : null,
               );
             },
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+            child: Text('Mobile data', style: Theme.of(context).textTheme.titleLarge),
+          ),
+          _Option(
+            "Don't play while roaming",
+            detail: store.noRoaming
+                ? 'On. Music stops when your phone is roaming'
+                : 'Off. Music goes on when your phone is roaming',
+            selected: store.noRoaming,
+            onTap: () => scope.radio.setNoRoaming(!store.noRoaming),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
@@ -1044,11 +1088,13 @@ class _Share extends StatefulWidget {
 }
 
 class _ShareState extends State<_Share> {
-  late final _apps = SongLinks.musicApps();
+  late final _store = Scope.of(context).store;
+  late final _apps = SongLinks.musicApps().then((apps) => SongLinks.mostUsedFirst(apps, _store.appOpens));
   String? _failed;
 
   Future<void> _open(MusicApp app) async {
     final opened = await SongLinks.openIn(app, widget.song);
+    if (opened) _store.countAppOpen(app.package);
     if (!mounted) return;
     opened ? Navigator.pop(context) : setState(() => _failed = app.name);
   }

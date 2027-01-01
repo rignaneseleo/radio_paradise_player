@@ -25,7 +25,7 @@ class PlayerScreen extends StatelessWidget {
       ),
       child: Scaffold(
         body: ListenableBuilder(
-          listenable: Listenable.merge([scope.radio.state, scope.store]),
+          listenable: Listenable.merge([scope.radio.state, scope.radio.network, scope.store]),
           builder: (context, _) {
             final s = scope.radio.state.value;
             if (s.channel == null) return ChannelPicker(state: s);
@@ -79,7 +79,7 @@ class _Player extends StatelessWidget {
   Widget build(BuildContext context) => Slides(
     song: state.song,
     fallback: state.channel!.image,
-    photos: Scope.of(context).store.showPhotos,
+    photos: Scope.of(context).store.showPhotos && !Scope.of(context).radio.savesData,
     moving: state.playing,
     next: state.upcoming.take(2).toList(),
     builder: (context, url, fade) => Stack(

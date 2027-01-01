@@ -23,7 +23,9 @@ station's photos.
 
 **Sound**
 
-- Lossless FLAC by default, or 320k, 128k and 64k AAC to save data
+- Lossless FLAC, or 320k, 128k and 64k AAC
+- Auto quality by default: 320k on Wi-Fi, 128k on mobile data, 64k when roaming or with Android's Data Saver
+- A switch to not play while roaming
 - Bit-perfect output to USB DACs on Android 14 and later: the station's samples, untouched
 - No gaps between songs
 
@@ -34,7 +36,7 @@ station's photos.
 - Skips start fast, because the first seconds of the next three songs are already loaded
 - Picks up where you were after the network drops
 - Sleep timer, by minutes or at the end of the song
-- Plays in the background, with lock screen and headset controls
+- Plays in the background, with lock screen and headset controls, and a heart to like the song from there
 
 **Every song**
 

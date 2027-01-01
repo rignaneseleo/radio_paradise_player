@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:bit_perfect/bit_perfect.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart';
+import 'package:network_cost/network_cost.dart';
 import 'package:radio_paradise_player/api.dart';
 import 'package:radio_paradise_player/models.dart';
 import 'package:radio_paradise_player/player.dart';
@@ -46,6 +48,7 @@ class FakePlayer extends AudioPlayerPlatform {
   int loads = 0;
   int added = 0;
   int seeks = 0;
+  final removed = <(int, int)>[];
   bool playing = false;
   bool failLoads = false;
   double volume = 1;
@@ -137,6 +140,14 @@ class FakePlayer extends AudioPlayerPlatform {
   }
 
   @override
+  Future<ConcatenatingRemoveRangeResponse> concatenatingRemoveRange(
+    ConcatenatingRemoveRangeRequest request,
+  ) async {
+    removed.add((request.startIndex, request.endIndex));
+    return ConcatenatingRemoveRangeResponse();
+  }
+
+  @override
   Future<SetSpeedResponse> setSpeed(SetSpeedRequest r) async => SetSpeedResponse();
   @override
   Future<SetPitchResponse> setPitch(SetPitchRequest r) async => SetPitchResponse();
@@ -185,6 +196,23 @@ class FakeUsb implements BitPerfect {
 
   @override
   Future<AudioOutput> output() async => now;
+}
+
+/// Stands in for Android's connection.
+class FakeMonitor implements NetworkMonitor {
+  NetworkCost now = const NetworkCost();
+
+  @override
+  void Function(NetworkCost)? onChanged;
+
+  void change({bool metered = true, bool roaming = false, bool dataSaver = false}) =>
+      onChanged!(now = NetworkCost(metered: metered, roaming: roaming, dataSaver: dataSaver));
+
+  @override
+  Future<NetworkCost> status() async => now;
+
+  @override
+  Future<void> openDataSettings() async {}
 }
 
 /// Remembers what it was asked to prepare.
@@ -245,6 +273,7 @@ void main() {
   late RadioHandler radio;
   late FakeUsb usb;
   late FakeServer server;
+  late FakeMonitor connection;
   late Store store;
   late List<Uri> requests;
   late bool online;
@@ -272,6 +301,7 @@ void main() {
       player: AudioPlayer(handleInterruptions: false, handleAudioSessionActivation: false),
       usb: usb = FakeUsb(),
       server: server = FakeServer(),
+      monitor: connection = FakeMonitor(),
       second: const Duration(milliseconds: 10),
       now: () => clock,
     );
@@ -457,14 +487,15 @@ void main() {
     platform.player.position = const Duration(seconds: 30);
     platform.player.emit();
     await settle();
-    radio.setQuality(Quality.high);
+    radio.setQuality(Quality.flac);
     await settle();
-    expect(requests.last.queryParameters['bitrate'], '3');
+    expect(requests.last.queryParameters['bitrate'], '4');
     expect(title(), 'Song 101');
     expect(platform.player.position.inSeconds, greaterThanOrEqualTo(30));
   });
 
   test('bit-perfect is off until asked for, then keeps the place', () async {
+    store.quality = Quality.flac;
     radio.selectChannel(main0);
     await settle();
     expect(usb.wanted, isFalse);
@@ -494,6 +525,7 @@ void main() {
 
   test('a DAC plugged in later goes bit-perfect without losing the place', () async {
     usb.plugged = false;
+    store.quality = Quality.flac;
     store.bitPerfect = true;
     radio.selectChannel(main0);
     await settle();
@@ -506,6 +538,7 @@ void main() {
   });
 
   test('channels with their own stream are not called bit-perfect', () async {
+    store.quality = Quality.flac;
     store.bitPerfect = true;
     radio.selectChannel(sanctuary);
     await settle();
@@ -513,6 +546,7 @@ void main() {
   });
 
   test('stopping gives the DAC back', () async {
+    store.quality = Quality.flac;
     store.bitPerfect = true;
     radio.selectChannel(main0);
     await settle();
@@ -522,6 +556,7 @@ void main() {
   });
 
   test('sleep timer does not touch the volume in bit-perfect mode', () async {
+    store.quality = Quality.flac;
     store.bitPerfect = true;
     radio.selectChannel(main0);
     await settle();
@@ -570,5 +605,181 @@ void main() {
     }
     expect(updates, lessThan(5));
     sub.cancel();
+  });
+
+  String? bitrate() => requests.last.queryParameters['bitrate'];
+  MediaControl? heart() =>
+      radio.playbackState.value.controls.where((c) => c.action == MediaAction.custom).firstOrNull;
+
+  test('Auto follows the connection and is never lossless', () {
+    Quality auto({bool metered = true, bool roaming = false, bool saver = false}) =>
+        qualityFor(null, NetworkCost(metered: metered, roaming: roaming, dataSaver: saver));
+    expect(auto(metered: false), Quality.high);
+    expect(auto(), Quality.standard);
+    expect(auto(roaming: true), Quality.saver);
+    expect(auto(saver: true), Quality.saver);
+    // Data Saver does not apply to Wi-Fi.
+    expect(auto(metered: false, saver: true), Quality.high);
+  });
+
+  test('a picked quality stays, except with Data Saver', () {
+    expect(qualityFor(Quality.flac, const NetworkCost(metered: true, roaming: true)), Quality.flac);
+    expect(qualityFor(Quality.flac, const NetworkCost(metered: true, dataSaver: true)), Quality.saver);
+  });
+
+  test('a new install starts on Auto', () async {
+    expect(store.quality, isNull);
+    radio.selectChannel(main0);
+    await settle();
+    expect(bitrate(), '3');
+  });
+
+  test('updating keeps lossless for who used bit-perfect, and Auto can still be picked', () async {
+    SharedPreferences.setMockInitialValues({'bit_perfect': true});
+    final prefs = await SharedPreferences.getInstance();
+    expect(Store(prefs).quality, Quality.flac);
+    Store(prefs).quality = null;
+    expect(Store(prefs).quality, isNull);
+  });
+
+  test('leaving Wi-Fi changes the next songs without touching this one', () async {
+    radio.selectChannel(main0);
+    await settle();
+    final before = platform.player.added;
+    connection.change();
+    await settle();
+    expect(bitrate(), '2');
+    expect(requests.last.queryParameters['event'], '100');
+    expect(platform.player.loads, 1);
+    expect(platform.player.seeks, 0);
+    expect(platform.player.removed.last.$1, 1);
+    expect(platform.player.added - before, 6);
+    expect([for (final x in radio.state.value.songs) x.eventId], [100, 101, 102, 103, 104, 105, 106]);
+    // The same connection again asks for nothing.
+    final asked = requests.length;
+    connection.change();
+    await settle();
+    expect(requests, hasLength(asked));
+  });
+
+  test('a skip while the connection changes lands on the right song', () async {
+    radio.selectChannel(main0);
+    await settle();
+    connection.change();
+    radio.skipToNext();
+    await settle();
+    expect(title(), 'Song 101');
+    expect(platform.player.index, 1);
+    expect(bitrate(), '2');
+    expect(radio.state.value.songs.last.eventId, 107);
+  });
+
+  test('Data Saver lowers the quality at once and keeps the place', () async {
+    store.quality = Quality.flac;
+    radio.selectChannel(main0);
+    await settle();
+    platform.player.position = const Duration(seconds: 30);
+    platform.player.emit();
+    await settle();
+    connection.change(dataSaver: true);
+    await settle();
+    expect(bitrate(), '1');
+    expect(platform.player.loads, 2);
+    expect(title(), 'Song 100');
+    expect(platform.player.position.inSeconds, greaterThanOrEqualTo(30));
+    expect(radio.savesData, isTrue);
+    expect(store.quality, Quality.flac);
+  });
+
+  test('Data Saver during a pause waits for play, then keeps the song', () async {
+    radio.selectChannel(main0);
+    await settle();
+    radio.skipToNext();
+    await settle();
+    await radio.pause();
+    final asked = requests.length;
+    connection.change(dataSaver: true);
+    await settle();
+    expect(requests, hasLength(asked));
+    radio.play();
+    await settle();
+    expect(bitrate(), '1');
+    expect(title(), 'Song 101');
+    expect(platform.player.playing, isTrue);
+  });
+
+  test('roaming plays on unless the listener says no', () async {
+    radio.selectChannel(main0);
+    await settle();
+    connection.change(roaming: true);
+    await settle();
+    expect(radio.state.value.playing, isTrue);
+    expect(bitrate(), '1');
+    await radio.setNoRoaming(true);
+    await settle();
+    expect(radio.state.value.playing, isFalse);
+    expect(radio.state.value.error, contains('roaming'));
+    // The notification stays, so there is something to press play on.
+    expect(radio.playbackState.value.processingState, AudioProcessingState.ready);
+  });
+
+  test('no roaming: nothing plays until the phone is back', () async {
+    store.noRoaming = true;
+    connection.change(roaming: true);
+    radio.selectChannel(main0);
+    await settle();
+    expect(requests, isEmpty);
+    radio.play();
+    radio.skipToNext();
+    await settle();
+    expect(requests, isEmpty);
+    expect(radio.state.value.playing, isFalse);
+    expect(radio.state.value.loading, isFalse);
+    connection.change();
+    await settle();
+    expect(radio.state.value.error, isNull);
+    expect(radio.state.value.playing, isFalse);
+    radio.play();
+    await settle();
+    expect(radio.state.value.playing, isTrue);
+  });
+
+  test('a reconnect does not get around no roaming', () async {
+    store.noRoaming = true;
+    radio.selectChannel(main0);
+    await settle();
+    online = false;
+    platform.player.fail();
+    connection.change(roaming: true);
+    online = true;
+    final asked = requests.length;
+    await wait(300);
+    expect(requests, hasLength(asked));
+    expect(radio.state.value.playing, isFalse);
+  });
+
+  test('the heart in the notification likes the song and follows the app', () async {
+    radio.selectChannel(main0);
+    await settle();
+    expect(heart()!.androidIcon, 'drawable/ic_like');
+    await radio.customAction(heart()!.customAction!.name);
+    expect(store.liked.single.songId, '100');
+    expect(heart()!.androidIcon, 'drawable/ic_liked');
+    radio.skipToNext();
+    await settle();
+    expect(heart()!.androidIcon, 'drawable/ic_like');
+    store.toggleLike(radio.state.value.song!);
+    expect(heart()!.androidIcon, 'drawable/ic_liked');
+  });
+
+  test('announcements have no heart', () async {
+    radio.selectChannel(main0);
+    await settle();
+    platform.player
+      ..advance()
+      ..advance();
+    await settle();
+    expect(radio.state.value.song!.isPromo, isTrue);
+    expect(heart(), isNull);
   });
 }

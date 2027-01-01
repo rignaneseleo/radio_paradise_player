@@ -17,6 +17,8 @@ class Store extends ChangeNotifier {
     } catch (_) {
       _liked = [];
     }
+    // Lossless was the default before version 1.7. Bit-perfect output still needs it.
+    if (!_prefs.containsKey('quality') && bitPerfect) _prefs.setInt('quality', Quality.flac.code);
   }
 
   final SharedPreferences _prefs;
@@ -32,9 +34,17 @@ class Store extends ChangeNotifier {
     return id;
   }
 
-  Quality get quality => Quality.fromCode(_prefs.getInt('quality'));
-  set quality(Quality q) {
-    _prefs.setInt('quality', q.code);
+  /// The quality the listener picked. Null means Auto, which follows the connection.
+  Quality? get quality => Quality.fromCode(_prefs.getInt('quality'));
+  set quality(Quality? q) {
+    _prefs.setInt('quality', q?.code ?? 0);
+    notifyListeners();
+  }
+
+  /// Off until asked for: where roaming is free, people expect the music to go on.
+  bool get noRoaming => _prefs.getBool('no_roaming') ?? false;
+  set noRoaming(bool v) {
+    _prefs.setBool('no_roaming', v);
     notifyListeners();
   }
 
@@ -49,6 +59,13 @@ class Store extends ChangeNotifier {
   set showPhotos(bool v) {
     _prefs.setBool('photos', v);
     notifyListeners();
+  }
+
+  /// Package name to how often a song was opened in that app.
+  Map<String, int> get appOpens => _counts('app_opens');
+  void countAppOpen(String package) {
+    final opens = appOpens;
+    _prefs.setString('app_opens', jsonEncode(opens..[package] = (opens[package] ?? 0) + 1));
   }
 
   String? get lastChannel => _prefs.getString('channel');
@@ -102,18 +119,18 @@ class Store extends ChangeNotifier {
       id == null ? _prefs.remove('likes_owner') : _prefs.setString('likes_owner', id);
 
   /// Song id to rating, waiting to be sent to the station.
-  Map<String, int> get unsentRatings => _ratings('unsent_ratings');
+  Map<String, int> get unsentRatings => _counts('unsent_ratings');
   set unsentRatings(Map<String, int> v) => _prefs.setString('unsent_ratings', jsonEncode(v));
 
   /// Song id to the rating it had before this app changed it. 0 for none.
-  Map<String, int> get earlierRatings => _ratings('earlier_ratings');
+  Map<String, int> get earlierRatings => _counts('earlier_ratings');
   set earlierRatings(Map<String, int> v) => _prefs.setString('earlier_ratings', jsonEncode(v));
 
   /// Songs unliked here. They stay away even if the station still lists them.
   Set<String> get unliked => (_prefs.getStringList('unliked') ?? const []).toSet();
   set unliked(Set<String> v) => _prefs.setStringList('unliked', v.toList());
 
-  Map<String, int> _ratings(String key) {
+  Map<String, int> _counts(String key) {
     try {
       return (jsonDecode(_prefs.getString(key) ?? '{}') as Map).cast<String, int>();
     } catch (_) {

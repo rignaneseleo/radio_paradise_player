@@ -1,6 +1,6 @@
 # Privacy policy for Player for Radio Paradise
 
-Last updated: 30 December 2026
+Last updated: 1 January 2027
 
 Player for Radio Paradise (shown as "Radio Paradise+" under its icon) is an independent, unofficial Android app
 made by [rignaneseleo](https://github.com/rignaneseleo). It is not made by, affiliated with or endorsed by Radio
@@ -35,6 +35,7 @@ What Radio Paradise does with this is up to the station. See [radioparadise.com]
 
 - Settings, the last channel, the channel list, the random ID and downloaded pictures
 - Liked songs, and ratings that are waiting to be sent
+- How often you used "Open in" with each app, to put the ones you use most on top
 - If you signed in, the session, stored encrypted
 
 If you use Android's own backup, it may include the app's settings and liked songs in your Google account.

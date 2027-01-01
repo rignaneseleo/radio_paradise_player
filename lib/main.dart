@@ -27,8 +27,9 @@ Future<void> main() async {
   });
   final store = Store(await SharedPreferences.getInstance());
   final api = RadioApi(playerId: store.playerId);
+  final account = Account(api, store);
   final radio = await AudioService.init(
-    builder: () => RadioHandler(api, store),
+    builder: () => RadioHandler(api, store, onLike: account.toggleLike),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'playback',
       androidNotificationChannelName: 'Playback',
@@ -37,7 +38,6 @@ Future<void> main() async {
     ),
   );
   radio.init();
-  final account = Account(api, store);
   unawaited(account.init());
   runApp(RadioApp(radio: radio, store: store, api: api, account: account));
 }

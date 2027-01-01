@@ -5,12 +5,22 @@ import 'package:audio_session/audio_session.dart';
 import 'package:bit_perfect/bit_perfect.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:network_cost/network_cost.dart';
 
 import 'api.dart';
 import 'models.dart';
 import 'song_server.dart';
 import 'song_server_isolate.dart';
 import 'store.dart';
+
+/// What to play on this connection. Data Saver wins over the listener's [choice], because Android has
+/// its own switch to exempt an app. Auto never picks lossless.
+Quality qualityFor(Quality? choice, NetworkCost network) {
+  if (network.restricted) return Quality.saver;
+  if (choice != null) return choice;
+  if (network.roaming) return Quality.saver;
+  return network.metered ? Quality.standard : Quality.high;
+}
 
 enum SleepMode { off, timed, endOfSong }
 
@@ -85,10 +95,14 @@ class RadioHandler extends BaseAudioHandler {
     AudioPlayer? player,
     BitPerfect? usb,
     SongSource? server,
+    NetworkMonitor? monitor,
+    void Function(Song)? onLike,
     @visibleForTesting this.second = const Duration(seconds: 1),
     @visibleForTesting this.now = DateTime.now,
   }) : _usb = usb ?? BitPerfect(),
        _server = server ?? SongServerIsolate(),
+       _monitor = monitor ?? NetworkMonitor(),
+       _onLike = onLike ?? _store.toggleLike,
        _player =
            player ??
            AudioPlayer(
@@ -108,11 +122,16 @@ class RadioHandler extends BaseAudioHandler {
     _player.currentIndexStream.listen(_onIndex);
     _player.errorStream.listen((_) => _recover());
     _usb.onChanged = _onOutput;
+    _monitor.onChanged = _onNetwork;
+    // Keeps the heart in the notification right.
+    _store.addListener(_broadcast);
   }
 
   /// The API marks a playlist as good for 45 minutes.
   static const _staleAfter = Duration(minutes: 45);
   static const _maxAttempts = 6;
+  static const _roamingMessage = "You're roaming. To listen anyway, allow it in the menu.";
+  static const _like = 'like';
 
   /// How many songs ahead start instantly.
   static const _prepared = 3;
@@ -126,11 +145,37 @@ class RadioHandler extends BaseAudioHandler {
   final AudioPlayer _player;
   final BitPerfect _usb;
   final SongSource _server;
+  final NetworkMonitor _monitor;
+  final void Function(Song) _onLike;
 
   final state = ValueNotifier(const RadioState());
 
   /// Where the sound goes.
   final output = ValueNotifier(const AudioOutput());
+
+  /// What the connection costs.
+  final network = ValueNotifier(const NetworkCost());
+
+  /// The quality for this connection.
+  Quality get quality => qualityFor(_store.quality, network.value);
+
+  /// Photos use more data than the lowest quality, so they stay off then.
+  bool get savesData => network.value.restricted || network.value.roaming;
+
+  bool get _blocked => _store.noRoaming && network.value.roaming;
+
+  /// The quality of the songs still to come.
+  Quality _queued = Quality.high;
+  bool _reloadOnPlay = false;
+
+  /// The load under way should end in music.
+  bool _autoplay = false;
+
+  /// Roaming stopped the music. The notification stays, to start again from.
+  bool _held = false;
+
+  /// Songs are being replaced in the player.
+  Future<void>? _swapping;
 
   int _generation = 0;
   bool _sourcesReady = false;
@@ -150,6 +195,7 @@ class RadioHandler extends BaseAudioHandler {
   Future<void> init() async {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
+    network.value = await _monitor.status();
     _set(state.value.copyWith(channels: _store.cachedChannels));
     _restoreLastChannel();
     await refreshChannels();
@@ -190,24 +236,81 @@ class RadioHandler extends BaseAudioHandler {
     if (c != null) await _load(c, autoplay: true);
   }
 
-  Future<void> setQuality(Quality q) async {
+  /// Null for Auto.
+  Future<void> setQuality(Quality? q) async {
     if (q == _store.quality) return;
     _store.quality = q;
+    if (quality != _queued) await _reload();
+  }
+
+  /// Continues with the same song in the new quality.
+  Future<void> _reload() async {
     final s = state.value;
     final c = s.channel;
-    if (c == null) return;
-    // Continue with the same song in the new quality.
-    final song = s.song;
-    await _load(
+    // A channel with its own stream has one quality.
+    if (c == null || c.streamUrl.isNotEmpty) return;
+    if (!_sourcesReady) {
+      if (_autoplay && s.loading) await _load(c, autoplay: true);
+      return;
+    }
+    if (!_player.playing) {
+      _reloadOnPlay = true;
+      return;
+    }
+    await _loadSameSong(c);
+  }
+
+  Future<void> _loadSameSong(Channel c) {
+    final s = state.value;
+    final song = s.isStream ? null : s.song;
+    return _load(
       c,
-      autoplay: _player.playing,
-      afterEvent: s.isStream || song == null || !_sourcesReady ? null : song.eventId - 1,
+      autoplay: true,
+      afterEvent: song == null ? null : song.eventId - 1,
       startAt: _player.position,
     );
   }
 
+  Future<void> setNoRoaming(bool on) async {
+    _store.noRoaming = on;
+    _onNetwork(network.value);
+  }
+
+  Future<void> openDataSettings() => _monitor.openDataSettings();
+
+  void _onNetwork(NetworkCost n) {
+    network.value = n;
+    final s = state.value;
+    if (_blocked) {
+      if (_sourcesReady || (_autoplay && s.loading)) unawaited(_block());
+      return;
+    }
+    if (s.error == _roamingMessage) _set(s.copyWith(error: () => null));
+    if (quality == _queued) return;
+    final lower = quality.code < _queued.code;
+    if (!_sourcesReady || (lower && (s.isStream || quality == Quality.saver))) {
+      unawaited(_reload());
+    } else {
+      // Not worth an interruption: this song ends as it began, the next ones follow the connection.
+      unawaited(_extendIfNeeded());
+    }
+  }
+
+  /// Stops the music and the downloads. Pausing would keep filling the buffer.
+  Future<void> _block() async {
+    _generation++;
+    _streamPoll?.cancel();
+    _recovering = false;
+    _sourcesReady = false;
+    _autoplay = false;
+    _held = true;
+    _set(state.value.copyWith(loading: false, error: () => _roamingMessage));
+    await _player.stop();
+    _broadcast();
+  }
+
   /// True when the player decodes the station's original FLAC.
-  bool get _lossless => _store.quality == Quality.flac && (state.value.channel?.streamUrl.isEmpty ?? false);
+  bool get _lossless => quality == Quality.flac && (state.value.channel?.streamUrl.isEmpty ?? false);
 
   Future<void> refreshOutput() async => output.value = await _usb.output();
 
@@ -215,6 +318,10 @@ class RadioHandler extends BaseAudioHandler {
   Future<void> setBitPerfect(bool on) async {
     _store.bitPerfect = on;
     if (on && _store.quality != Quality.flac) return setQuality(Quality.flac);
+    await _updateOutput();
+  }
+
+  Future<void> _updateOutput() async {
     final before = output.value.active;
     await _applyOutput();
     if (output.value.active != before) await _reopenOutput();
@@ -242,6 +349,10 @@ class RadioHandler extends BaseAudioHandler {
     _streamPoll?.cancel();
     _sourcesReady = false;
     _recovering = false;
+    _reloadOnPlay = false;
+    _autoplay = autoplay;
+    _held = false;
+    final q = _queued = quality;
     _store.lastChannel = c.id;
     final sameChannel = state.value.channel?.id == c.id;
     _set(
@@ -255,11 +366,13 @@ class RadioHandler extends BaseAudioHandler {
       ),
     );
     if (!sameChannel) await _player.pause();
+    if (cancelled()) return;
+    if (autoplay && _blocked) return _block();
 
     try {
       final list = c.streamUrl.isNotEmpty
           ? const Playlist([], 0, Duration.zero)
-          : await _api.playlist(c, _store.quality, afterEvent: afterEvent);
+          : await _api.playlist(c, q, afterEvent: afterEvent);
       if (cancelled()) return;
       _freshAt = now();
 
@@ -313,7 +426,7 @@ class RadioHandler extends BaseAudioHandler {
     Uri url(Song x) => Uri.parse(x.url);
     _server.prepare(
       s.songs.skip(s.index + 1).where((x) => x.canSkipTo).take(_prepared).map(url).toList(),
-      bytes: _store.quality.startBytes,
+      bytes: _queued.startBytes,
       keep: s.songs.take(s.index + 1).skip(s.index < 2 ? 0 : s.index - 2).map(url),
     );
   }
@@ -327,7 +440,7 @@ class RadioHandler extends BaseAudioHandler {
     if (!autoplay) return;
     await _applyOutput();
     if (generation != _generation) return;
-    await _player.setAudioSource(AudioSource.uri(Uri.parse(c.liveUrl(_store.quality))));
+    await _player.setAudioSource(AudioSource.uri(Uri.parse(c.liveUrl(_queued))));
     if (generation != _generation) return;
     _sourcesReady = true;
     unawaited(_player.play());
@@ -345,17 +458,31 @@ class RadioHandler extends BaseAudioHandler {
     }
   }
 
-  /// Keeps the queue topped up so playback never runs out.
+  /// Keeps the queue topped up so playback never runs out, and in the right quality for the connection.
   Future<void> _extendIfNeeded() async {
     final s = state.value;
     final c = s.channel;
-    if (_extending || !_sourcesReady || s.isStream || c == null || s.songs.isEmpty) return;
-    if (s.index < s.songs.length - 4) return;
+    if (_extending || _recovering || !_sourcesReady || s.isStream || c == null || s.songs.isEmpty) return;
+    final q = quality;
+    final replace = q != _queued;
+    if (!replace && s.index < s.songs.length - 4) return;
     _extending = true;
     final generation = _generation;
+    var moved = false;
     try {
-      final more = await _api.playlist(c, _store.quality, afterEvent: s.songs.last.eventId);
+      final from = replace ? s.songs[s.index] : s.songs.last;
+      final more = await _api.playlist(c, q, afterEvent: from.eventId);
       if (generation != _generation) return;
+      if (replace) {
+        final rest = more.songs.where((x) => x.eventId > from.eventId).toList();
+        if (rest.isEmpty) return;
+        final sources = await _sources(rest);
+        if (generation != _generation || _recovering) return;
+        moved = state.value.index != s.index || _jumps > 0;
+        if (moved) return;
+        await (_swapping = _swap(s.index + 1, rest, sources, q));
+        return;
+      }
       final known = {for (final x in state.value.songs) x.eventId};
       final fresh = more.songs.where((x) => !known.contains(x.eventId)).toList();
       if (fresh.isEmpty) return;
@@ -370,7 +497,26 @@ class RadioHandler extends BaseAudioHandler {
       // Tried again on the next song.
     } finally {
       _extending = false;
+      // A skip came in between. Once more, from the song that plays now.
+      if (moved) unawaited(_extendIfNeeded());
     }
+  }
+
+  /// Replaces the songs from [start] on. What plays now is not touched.
+  Future<void> _swap(int start, List<Song> songs, List<AudioSource> sources, Quality q) async {
+    _queued = q;
+    _freshAt = now();
+    _set(state.value.copyWith(songs: [...state.value.songs.take(start), ...songs]));
+    _publishQueue();
+    try {
+      final end = _player.audioSources.length;
+      if (start < end) await _player.removeAudioSourceRange(start, end);
+      await _player.addAudioSources(sources);
+    } finally {
+      _swapping = null;
+    }
+    _prepareNext();
+    await _updateOutput();
   }
 
   void _onIndex(int? i) {
@@ -396,6 +542,7 @@ class RadioHandler extends BaseAudioHandler {
     if (i != state.value.index) _show(i);
     _jumps++;
     try {
+      await _swapping;
       await _player.seek(Duration.zero, index: i);
     } finally {
       _jumps--;
@@ -443,7 +590,8 @@ class RadioHandler extends BaseAudioHandler {
     // First keep the listener's place; if that keeps failing, go back to live.
     if (resumable && _attempts <= 3) {
       try {
-        await _open(s.songs, s.index, position, generation);
+        final current = state.value;
+        await _open(current.songs, current.index, position, generation);
       } catch (_) {
         if (generation == _generation) await _recover();
       }
@@ -465,6 +613,7 @@ class RadioHandler extends BaseAudioHandler {
     }
     final stale = now().difference(_freshAt) > _staleAfter;
     if (!_sourcesReady || s.isStream || stale) return goLive();
+    if (_reloadOnPlay && quality != _queued) return _loadSameSong(s.channel!);
     unawaited(_player.play());
   }
 
@@ -486,6 +635,8 @@ class RadioHandler extends BaseAudioHandler {
     _generation++;
     _recovering = false;
     _sourcesReady = false;
+    _autoplay = false;
+    _held = false;
     await _player.stop();
     await _server.close();
     // Hand the DAC back to other apps.
@@ -533,6 +684,13 @@ class RadioHandler extends BaseAudioHandler {
   Future<void> seek(Duration position) async {
     if (state.value.isStream || !_sourcesReady) return;
     await _player.seek(position);
+  }
+
+  /// The heart in the notification, on the lock screen and in the car.
+  @override
+  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
+    final song = state.value.song;
+    if (name == _like && song != null && song.hasDetails) _onLike(song);
   }
 
   void setSleep(SleepMode mode, [Duration? after]) {
@@ -598,6 +756,7 @@ class RadioHandler extends BaseAudioHandler {
     final song = state.value.song;
     if (song != null) mediaItem.add(_item(song));
     _publishQueue();
+    _broadcast();
   }
 
   void _publishQueue() => queue.add([for (final s in state.value.songs) _item(s)]);
@@ -611,15 +770,24 @@ class RadioHandler extends BaseAudioHandler {
     if (s.playing != playing || s.loading != loading) {
       _set(s.copyWith(playing: playing, loading: loading));
     }
+    final song = s.song;
+    final liked = song != null && _store.isLiked(song);
     final next = PlaybackState(
       controls: [
         if (!s.isStream) MediaControl.skipToPrevious,
         playing ? MediaControl.pause : MediaControl.play,
         if (!s.isStream) MediaControl.skipToNext,
+        if (song != null && song.hasDetails)
+          MediaControl.custom(
+            androidIcon: liked ? 'drawable/ic_liked' : 'drawable/ic_like',
+            label: liked ? 'Remove from liked songs' : 'Like this song',
+            name: _like,
+          ),
       ],
       androidCompactActionIndices: s.isStream ? const [0] : const [0, 1, 2],
       systemActions: s.isStream ? const {} : const {MediaAction.seek},
       processingState: switch (p) {
+        ProcessingState.idle when _held => AudioProcessingState.ready,
         ProcessingState.idle =>
           s.channel == null || !loading ? AudioProcessingState.idle : AudioProcessingState.loading,
         ProcessingState.loading => AudioProcessingState.loading,
@@ -643,7 +811,7 @@ class RadioHandler extends BaseAudioHandler {
         next.playing == last.playing &&
         next.processingState == last.processingState &&
         next.queueIndex == last.queueIndex &&
-        next.controls.length == last.controls.length;
+        listEquals(next.controls, last.controls);
     if (!same) playbackState.add(next);
   }
 }

@@ -42,6 +42,17 @@ class SongLinks {
       ),
   ];
 
+  /// The apps the listener opens most come first. The others keep their order.
+  static List<MusicApp> mostUsedFirst(List<MusicApp> apps, Map<String, int> opens) {
+    final used = apps.where((a) => opens.containsKey(a.package)).toList();
+    final order = {for (final (i, a) in used.indexed) a.package: i};
+    used.sort((a, b) {
+      final byUse = opens[b.package]!.compareTo(opens[a.package]!);
+      return byUse != 0 ? byUse : order[a.package]!.compareTo(order[b.package]!);
+    });
+    return [...used, ...apps.where((a) => !opens.containsKey(a.package))];
+  }
+
   /// False when the app could not be opened.
   static Future<bool> openIn(MusicApp app, Song s) async =>
       await _channel.invokeMethod<bool>('openIn', {

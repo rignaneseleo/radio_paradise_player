@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:network_cost/network_cost.dart';
 import 'package:radio_paradise_player/account.dart';
 import 'package:radio_paradise_player/api.dart';
 import 'package:radio_paradise_player/brand.dart';
@@ -187,6 +188,40 @@ void main() {
     expect(opened.single.arguments['url'], Brand.privacyUrl);
   });
 
+  testWidgets('the menu picks the quality, explains Data Saver and holds the roaming switch', (tester) async {
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('network_cost'), (
+      c,
+    ) async {
+      calls.add(c.method);
+      return null;
+    });
+    await show(tester, const Size(411, 914));
+    final scope = tester.widget<Scope>(find.byType(Scope));
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    Future<void> tap(String text, {double scroll = 100}) async {
+      await tester.scrollUntilVisible(find.text(text), scroll, scrollable: find.byType(Scrollable).last);
+      await tester.ensureVisible(find.text(text));
+      await tester.pump();
+      await tester.tap(find.text(text));
+      await tester.pump();
+    }
+
+    expect(find.text('Data Saver is on'), findsNothing);
+    await tap('Lossless');
+    expect(scope.store.quality, Quality.flac);
+    await tap('Auto', scroll: -100);
+    expect(scope.store.quality, isNull);
+    await tap("Don't play while roaming");
+    expect(scope.store.noRoaming, isTrue);
+    scope.radio.network.value = const NetworkCost(metered: true, dataSaver: true);
+    await tester.pump();
+    await tap('Data Saver is on', scroll: -100);
+    expect(calls, contains('openDataSettings'));
+  });
+
   testWidgets('sheets stay readable on wide screens', (tester) async {
     await show(tester, const Size(1280, 800));
     await tester.tap(find.byTooltip('Menu'));
@@ -203,20 +238,30 @@ void main() {
       calls.add(c);
       return switch (c.method) {
         'musicApps' => [
+          {'package': 'app.b', 'activity': 'app.b.Main', 'name': 'Book App', 'icon': _pixel},
           {'package': 'app.a', 'activity': 'app.a.Main', 'name': 'Music App', 'icon': _pixel},
         ],
         _ => true,
       };
     });
     await show(tester, const Size(411, 914));
-    await tester.tap(find.byTooltip('Share or open in another app'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
+    Future<void> open() async {
+      await tester.tap(find.byTooltip('Share or open in another app'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    double top(String app) => tester.getTopLeft(find.text(app)).dy;
+    await open();
     expect(find.text('Share song'), findsOneWidget);
+    expect(top('Book App'), lessThan(top('Music App')));
     await tester.tap(find.text('Music App'));
     await tester.pump();
     expect(calls.last.method, 'openIn');
     expect((calls.last.arguments as Map)['artist'], 'Artist 0');
+    await tester.pump(const Duration(seconds: 1));
+    await open();
+    expect(top('Music App'), lessThan(top('Book App')));
   });
 
   for (final size in const [Size(320, 568), Size(914, 411), Size(1280, 800)]) {

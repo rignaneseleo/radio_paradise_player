@@ -87,7 +87,7 @@ enum Quality {
   flac(4, 'Lossless', 'FLAC, 44.1 kHz, 16-bit', 360),
   high(3, 'High', '320k AAC', 144),
   standard(2, 'Standard', '128k AAC', 58),
-  saver(1, 'Data saver', '64k AAC', 29);
+  saver(1, 'Low', '64k AAC', 29);
 
   const Quality(this.code, this.label, this.format, this.mbPerHour);
 
@@ -100,7 +100,8 @@ enum Quality {
   /// Enough of a song to play about 4 seconds, plus the file header.
   int get startBytes => mbPerHour * 1000000 ~/ 3600 * 4 + 64 * 1024;
 
-  static Quality fromCode(int? code) => values.firstWhere((q) => q.code == code, orElse: () => flac);
+  /// Null for an unknown code.
+  static Quality? fromCode(int? code) => values.where((q) => q.code == code).firstOrNull;
 }
 
 class Song {

@@ -2,6 +2,17 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.7.0
+
+- A heart in the media controls, to like a song from the notification, the lock screen and the car. On the
+  notification it needs Android 13 or later
+- New default sound quality, Auto: 320k on Wi-Fi, 128k on mobile data, 64k when roaming. Lossless is now only
+  used when you pick it. A quality you picked before stays
+- A switch to not play while roaming
+- Follows Android's Data Saver: 64k and no photos on mobile data, unless you give the app unrestricted data
+- "Open in" puts the apps you use most at the top
+- Choosing another quality during a pause no longer jumps to the live position
+
 ## 1.6.3
 
 - Removed the donation link from the menu, which Google Play does not allow. Please still

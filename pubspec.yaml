@@ -1,7 +1,7 @@
 name: radio_paradise_player
 description: An unofficial Android player for Radio Paradise.
 publish_to: 'none'
-version: 1.6.3+11
+version: 1.7.0+12
 
 environment:
   sdk: ^3.14.4
@@ -13,6 +13,8 @@ dependencies:
   just_audio: ^0.10.6
   bit_perfect:
     path: packages/bit_perfect
+  network_cost:
+    path: packages/network_cost
   audio_service: ^0.18.19
   audio_session: ^0.2.4
   http: ^1.7.0

@@ -16,6 +16,7 @@ A Flutter app with one screen, a few sheets, and one object that owns playback.
 | `lib/ui/` | Player screen, sheets, artwork, theme |
 | `lib/brand.dart` | App name and links |
 | `packages/bit_perfect/` | Local Android plugin for untouched USB output |
+| `packages/network_cost/` | Local Android plugin that reports metered, roaming and Data Saver |
 
 ## Playback
 
@@ -31,6 +32,17 @@ before the queue runs out. That gives gapless play and skipping.
 - The player reports many times a second. `_broadcast` only passes real changes to Android, or the lock screen
   falls behind.
 
+### Quality and mobile data
+
+`qualityFor` in `player.dart` decides the quality from the listener's choice and the connection. Data Saver wins
+over the choice, because Android has its own switch to exempt an app.
+
+- When the connection changes, the current song ends as it began and the songs after it are replaced in the
+  player, so nothing is heard. A change down to 64k (Data Saver, roaming on Auto) reloads the same song at once.
+- "Don't play while roaming" stops the player instead of pausing it, because a paused player keeps downloading.
+  The notification stays, and playing again is up to the listener.
+- Data Saver and roaming also keep the photos off. They use more data than 64k music.
+
 ### Fast skipping
 
 `SongServer` is a small HTTP server on 127.0.0.1 that sits between the player and the station. Once the current
@@ -45,6 +57,9 @@ once, while the rest comes from the station.
 
 ## Account
 
+The heart in the media controls is a custom action of the media session. Android 13 and later show it in the
+notification; on older versions `audio_service` only passes it to cars and watches.
+
 Likes always change on the phone first. When signed in, `Account` turns them into ratings and queues them in
 `Store.unsentRatings`, so they survive being offline or an ended session. Unliking restores the rating from
 before, or sends 0 when there was none. Unliked songs are remembered, so they don't return with the next sync.
@@ -52,7 +67,8 @@ before, or sends 0 when there was none. Unliked songs are remembered, so they do
 ## Open in
 
 The app asks Android which apps handle `MEDIA_PLAY_FROM_SEARCH`, the standard request to look up and play a song
-by name. There is no list of apps to maintain.
+by name. There is no list of apps to maintain. The ones opened most come first, counted on the
+phone.
 
 ## Layouts
 
