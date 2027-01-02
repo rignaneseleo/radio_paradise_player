@@ -70,6 +70,13 @@ class Channel {
     _ => '',
   };
 
+  /// [image] through the app's ChannelArtProvider, because Android Auto does not load web addresses.
+  Uri? get carImage {
+    final uri = Uri.tryParse(image);
+    if (uri == null || uri.host != Uri.parse(_img).host) return null;
+    return Uri(scheme: 'content', host: 'com.leorigna.rpplayer.art', path: uri.path);
+  }
+
   /// The live stream for this channel, used when it has no skippable playlist.
   String liveUrl(Quality q) {
     if (streamUrl.isNotEmpty) return streamUrl;
@@ -81,6 +88,25 @@ class Channel {
       _ => main ? '${base}aac-128' : '$base$streamName-128',
     };
   }
+}
+
+/// The channel a voice request names, or null. Speech recognition may write "rock it" or "para soul".
+Channel? channelNamed(String query, List<Channel> channels) {
+  const filler = {'the', 'mix', 'radio', 'paradise', 'channel', 'play', 'on'};
+  List<String> words(String s) => [
+    for (final w in s.toLowerCase().split(RegExp('[^a-z0-9]+')))
+      if (w.isNotEmpty && !filler.contains(w)) w,
+  ];
+  final asked = words(query);
+  final names = {for (final c in channels) c: words(c.title).join()}..removeWhere((_, name) => name.isEmpty);
+  for (final MapEntry(key: c, value: name) in names.entries) {
+    if (asked.join().contains(name)) return c;
+  }
+  // "Rock" for RockIt!
+  for (final MapEntry(key: c, value: name) in names.entries) {
+    if (asked.any((w) => w.length > 3 && name.startsWith(w))) return c;
+  }
+  return null;
 }
 
 enum Quality {

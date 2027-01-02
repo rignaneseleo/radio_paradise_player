@@ -70,6 +70,18 @@ The app asks Android which apps handle `MEDIA_PLAY_FROM_SEARCH`, the standard re
 by name. There is no list of apps to maintain. The ones opened most come first, counted on the
 phone.
 
+## Android Auto
+
+Android Auto draws the screen itself. It asks `RadioHandler` for the channels (`getChildren`), starts one
+(`playFromMediaId`), and passes voice requests on (`playFromSearch`).
+
+- It can do so when the app is not open. Requests then wait until the channels from last time are loaded.
+- It does not load web addresses in a list, so `ChannelArtProvider` downloads the channel pictures and keeps them for
+  a week. Other apps can ask it too, so it only serves the station's channel pictures.
+- `channelNamed` in `models.dart` finds the channel in a voice request.
+- Android Auto hides apps that don't come from Google Play. To try a build of your own, turn on "Unknown sources" in
+  the developer settings of Android Auto.
+
 ## Layouts
 
 `_Player` in `player_screen.dart` picks one of four shapes from the window size and the fold:

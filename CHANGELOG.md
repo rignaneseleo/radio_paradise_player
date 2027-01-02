@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.8.0
+
+- Android Auto: the channels as a grid with their pictures, and what each one plays
+- Ask by voice for a channel, or just for music. Without a channel name the last one goes on
+- Play works from the car when the app was not open on the phone
+- The car shows a message when there is no connection, or when roaming stopped the music
+
 ## 1.7.0
 
 - A heart in the media controls, to like a song from the notification, the lock screen and the car. On the

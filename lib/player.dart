@@ -192,14 +192,27 @@ class RadioHandler extends BaseAudioHandler {
 
   void _set(RadioState s) => state.value = s;
 
+  /// Done when the channels from last time are known. A car can ask for music before that.
+  Future<void>? _starting;
+
   Future<void> init() async {
+    await (_starting = _start());
+    await refreshChannels();
+    _restoreLastChannel();
+  }
+
+  Future<void> _start() async {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
     network.value = await _monitor.status();
     _set(state.value.copyWith(channels: _store.cachedChannels));
     _restoreLastChannel();
-    await refreshChannels();
-    _restoreLastChannel();
+  }
+
+  Future<List<Channel>> _knownChannels() async {
+    await _starting;
+    if (state.value.channels.isEmpty) await refreshChannels();
+    return state.value.channels;
   }
 
   void _restoreLastChannel() {
@@ -217,6 +230,7 @@ class RadioHandler extends BaseAudioHandler {
     } catch (_) {
       if (state.value.channels.isEmpty) {
         _set(state.value.copyWith(error: () => "Can't reach Radio Paradise. Check your connection."));
+        _broadcast();
       }
     }
   }
@@ -580,6 +594,7 @@ class RadioHandler extends BaseAudioHandler {
       _set(
         state.value.copyWith(loading: false, error: () => 'Lost the connection. Press play to try again.'),
       );
+      _broadcast();
       return;
     }
 
@@ -606,11 +621,12 @@ class RadioHandler extends BaseAudioHandler {
 
   @override
   Future<void> play() async {
-    final s = state.value;
-    if (s.channel == null) {
-      if (s.channels.isNotEmpty) await selectChannel(s.channels.first);
-      return;
+    if (state.value.channel == null) {
+      final channels = await _knownChannels();
+      if (channels.isEmpty) return;
+      if (state.value.channel == null) return selectChannel(channels.first);
     }
+    final s = state.value;
     final stale = now().difference(_freshAt) > _staleAfter;
     if (!_sourcesReady || s.isStream || stale) return goLive();
     if (_reloadOnPlay && quality != _queued) return _loadSameSong(s.channel!);
@@ -719,18 +735,18 @@ class RadioHandler extends BaseAudioHandler {
     await _player.setVolume(1);
   }
 
-  // Android Auto browsing.
+  // Android Auto: the channel list, and "play ... on Radio Paradise" by voice.
 
   @override
   Future<List<MediaItem>> getChildren(String parentMediaId, [Map<String, dynamic>? options]) async {
     if (parentMediaId != AudioService.browsableRootId) return const [];
-    if (state.value.channels.isEmpty) await refreshChannels();
     return [
-      for (final c in state.value.channels)
+      for (final c in await _knownChannels())
         MediaItem(
           id: c.id,
           title: c.title,
-          artUri: c.image.isEmpty ? null : Uri.parse(c.image),
+          artist: c.about.isEmpty ? null : c.about,
+          artUri: c.carImage,
           playable: true,
         ),
     ];
@@ -738,9 +754,17 @@ class RadioHandler extends BaseAudioHandler {
 
   @override
   Future<void> playFromMediaId(String mediaId, [Map<String, dynamic>? extras]) async {
-    for (final c in state.value.channels) {
+    for (final c in await _knownChannels()) {
       if (c.id == mediaId) return selectChannel(c);
     }
+  }
+
+  /// A request that names no channel, such as "play some music", goes on with the last one.
+  @override
+  Future<void> playFromSearch(String query, [Map<String, dynamic>? extras]) async {
+    final c = channelNamed(query, await _knownChannels());
+    if (c != null) return selectChannel(c);
+    if (!state.value.playing) await play();
   }
 
   MediaItem _item(Song s) => MediaItem(
@@ -800,6 +824,9 @@ class RadioHandler extends BaseAudioHandler {
       bufferedPosition: _player.bufferedPosition,
       speed: _player.speed,
       queueIndex: s.index,
+      // A car shows this. Reconnecting is not worth a message there.
+      errorCode: s.error == null || _recovering ? null : 1,
+      errorMessage: _recovering ? null : s.error,
     );
 
     // The player reports many times a second. The system works out the position
@@ -811,6 +838,7 @@ class RadioHandler extends BaseAudioHandler {
         next.playing == last.playing &&
         next.processingState == last.processingState &&
         next.queueIndex == last.queueIndex &&
+        next.errorMessage == last.errorMessage &&
         listEquals(next.controls, last.controls);
     if (!same) playbackState.add(next);
   }

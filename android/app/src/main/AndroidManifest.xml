@@ -54,6 +54,11 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON"/>
             </intent-filter>
         </receiver>
+        <!-- Channel pictures for the car. -->
+        <provider
+            android:name=".ChannelArtProvider"
+            android:authorities="${applicationId}.art"
+            android:exported="true"/>
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc"/>

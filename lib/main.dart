@@ -35,6 +35,11 @@ Future<void> main() async {
       androidNotificationChannelName: 'Playback',
       androidNotificationIcon: 'drawable/ic_stat_radio',
       androidNotificationOngoing: true,
+      // Channels as a grid of pictures in Android Auto.
+      androidBrowsableRootExtras: {
+        AndroidContentStyle.supportedKey: true,
+        AndroidContentStyle.playableHintKey: AndroidContentStyle.gridItemHintValue,
+      },
     ),
   );
   radio.init();

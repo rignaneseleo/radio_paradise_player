@@ -256,6 +256,11 @@ String playlistJson(Uri u) {
   });
 }
 
+final channelsJson = jsonEncode([
+  for (final c in const [main0, rock, sanctuary])
+    {...c.toJson(), 'image': 'https://img.radioparadise.com/channels/0/${c.id}/cover/0.jpg'},
+]);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -293,6 +298,7 @@ void main() {
       if (r.url.path.endsWith('now_playing')) {
         return http.Response(jsonEncode({'title': 'Live song', 'artist': 'B'}), 200);
       }
+      if (r.url.path.endsWith('list_chan')) return http.Response(channelsJson, 200);
       return http.Response(playlistJson(r.url), 200);
     });
     radio = RadioHandler(
@@ -781,5 +787,65 @@ void main() {
     await settle();
     expect(radio.state.value.song!.isPromo, isTrue);
     expect(heart(), isNull);
+  });
+
+  test('a car gets the channels with pictures it can load', () async {
+    final items = await radio.getChildren(AudioService.browsableRootId);
+    expect(items.map((i) => i.title), ['Main', 'Rock', 'Sanctuary']);
+    expect(items.every((i) => i.playable!), isTrue);
+    expect('${items[1].artUri}', 'content://com.leorigna.rpplayer.art/channels/0/2/cover/0.jpg');
+    expect(items[1].artist, rock.about);
+    expect(await radio.getChildren('2'), isEmpty);
+    expect(radio.state.value.playing, isFalse);
+  });
+
+  test('a car can pick a channel before the app has loaded anything', () async {
+    await radio.playFromMediaId('2');
+    await settle();
+    expect(radio.state.value.channel!.id, '2');
+    expect(platform.player.playing, isTrue);
+  });
+
+  test('a car can press play right at the start, and gets the last channel', () async {
+    store
+      ..cachedChannels = const [main0, rock]
+      ..lastChannel = '2';
+    unawaited(radio.init());
+    await radio.play();
+    await settle();
+    expect(radio.state.value.channel!.id, '2');
+    expect(platform.player.playing, isTrue);
+  });
+
+  test('voice picks the channel it names', () async {
+    await radio.playFromSearch('rock on radio paradise');
+    await settle();
+    expect(radio.state.value.channel!.id, '2');
+    expect(platform.player.playing, isTrue);
+  });
+
+  test('voice without a channel goes on with the last one', () async {
+    radio.selectChannel(rock);
+    await settle();
+    await radio.pause();
+    await radio.playFromSearch('');
+    await settle();
+    expect(radio.state.value.channel!.id, '2');
+    expect(platform.player.playing, isTrue);
+    final loads = platform.player.loads;
+    await radio.playFromSearch('some music');
+    await settle();
+    expect(platform.player.loads, loads);
+  });
+
+  test('a car hears why there is no music', () async {
+    online = false;
+    await radio.play();
+    expect(radio.playbackState.value.errorMessage, contains('Check your connection'));
+    online = true;
+    await radio.play();
+    await settle();
+    expect(radio.playbackState.value.errorMessage, isNull);
+    expect(platform.player.playing, isTrue);
   });
 }

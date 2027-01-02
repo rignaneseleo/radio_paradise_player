@@ -1,7 +1,7 @@
 name: radio_paradise_player
 description: An unofficial Android player for Radio Paradise.
 publish_to: 'none'
-version: 1.7.0+12
+version: 1.8.0+13
 
 environment:
   sdk: ^3.14.4

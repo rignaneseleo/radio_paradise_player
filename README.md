@@ -55,7 +55,7 @@ station's photos.
 No ads and no analytics. See [Privacy](#privacy) for what is sent where.
 
 **Not included:** rating songs from 1 to 10, writing or voting on comments, offline downloads, Chromecast, and
-Radio 2050 episodes (its live stream works). Android Auto browsing is built in but has not been tested in a car.
+Radio 2050 episodes (its live stream works). Android Auto is built in but has not been tested in a car.
 
 ## Install
 

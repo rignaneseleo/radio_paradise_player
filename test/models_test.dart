@@ -74,4 +74,30 @@ void main() {
     expect(shade.computeLuminance(), lessThan(0.05));
     expect(shadeOf(const [], 2), blankColor);
   });
+
+  test('finds the channel in a voice request', () {
+    final channels = [
+      for (final (id, title) in const [
+        ('0', 'The Main Mix'),
+        ('1', 'Mellow Mix'),
+        ('2', 'RockIt!'),
+        ('3', 'The Globe'),
+        ('13', 'ParaSoul'),
+        ('2050', 'Radio 2050'),
+      ])
+        Channel(id: id, title: title, streamName: ''),
+    ];
+    String? find(String q) => channelNamed(q, channels)?.id;
+    expect(find('main mix'), '0');
+    expect(find('the Mellow Mix on Radio Paradise'), '1');
+    expect(find('rock it'), '2');
+    expect(find('rock'), '2');
+    expect(find('globe'), '3');
+    expect(find('para soul'), '13');
+    expect(find('radio 2050'), '2050');
+    expect(find('radio paradise'), isNull);
+    expect(find('the mix'), isNull);
+    expect(find(''), isNull);
+    expect(find('Hey Jude'), isNull);
+  });
 }
